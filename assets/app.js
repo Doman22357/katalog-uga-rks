@@ -701,31 +701,6 @@ $('#ordClear').onclick = () => {
   $('#ordUndo').onclick = () => { for (const [id, q] of ordUndo || []) ORD.set(id, q); ordUndo = null; renderOrder(); render(); };
 };
 
-/* ---------------- Excel ---------------- */
-$('#exportBtn').onclick = async () => {
-  if (!S.loaded) return;
-  const b = $('#exportBtn'); b.disabled = true;
-  try {
-    const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
-    const wb = XLSX.utils.book_new();
-    for (const f of FIRMS) {
-      const rows = S.items.filter(i => i.firm === f)
-        .sort((a, b) => a.type.localeCompare(b.type, 'uk') || a.code_n.localeCompare(b.code_n, 'uk', { numeric: true }))
-        .map(i => ({ 'Код': i.code, 'Тип': i.type, 'Назва': i.name, 'Мова': i.lang, 'Розмір': i.size, 'Примітка': i.note, 'Сторінки каталогу': (i.pages || []).join(', ') }));
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [{ wch: 12 }, { wch: 20 }, { wch: 60 }, { wch: 12 }, { wch: 14 }, { wch: 40 }, { wch: 16 }];
-      XLSX.utils.book_append_sheet(wb, ws, f);
-    }
-    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = 'Каталог макетів ' + new Date().toLocaleDateString('uk-UA') + '.xlsx';
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  } catch (err) { toast('Не вдалося вивантажити: ' + errText(err)); }
-  finally { b.disabled = false; }
-};
-
 /* ---------------- тема ---------------- */
 $('#themeBtn').onclick = () => {
   const dark = document.documentElement.dataset.theme !== 'dark';
