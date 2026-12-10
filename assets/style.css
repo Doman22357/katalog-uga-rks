@@ -264,3 +264,9 @@ dialog::backdrop { background: rgb(8 15 28 / .55); }
 .ord-qty::-webkit-inner-spin-button, .ord-qty::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .ord-qty { -moz-appearance: textfield; appearance: textfield; }
 @media (max-width: 600px) { #ordOut .hm { display: none; } }
+
+/* Без прямокутного спалаху при натисканні (підсвітка дотику на телефоні й рамка фокуса) */
+button, [role=button], a, .chip, .tab { -webkit-tap-highlight-color: transparent; }
+.tab:focus, .btn:focus, .chip:focus, .ord-add:focus, .item:focus { outline: none; }
+.tab:focus-visible, .btn:focus-visible, .chip:focus-visible, .ord-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
