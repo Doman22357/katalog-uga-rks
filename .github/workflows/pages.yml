@@ -32,6 +32,11 @@ jobs:
           mkdir _site
           cp -r index.html assets img _site/
           touch _site/.nojekyll
+          # нова версія файлів при кожній публікації, щоб браузер не показував стару з кешу
+          V=${GITHUB_SHA::8}
+          sed -i -e "s|assets/style.css\"|assets/style.css?v=$V\"|" -e "s|assets/app.js\"|assets/app.js?v=$V\"|" _site/index.html
+          sed -i -e "s|'./config.js'|'./config.js?v=$V'|" -e "s|'./lib.js'|'./lib.js?v=$V'|" _site/assets/app.js
+          grep -q "app.js?v=$V" _site/index.html && grep -q "lib.js?v=$V" _site/assets/app.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
