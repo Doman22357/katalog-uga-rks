@@ -138,7 +138,7 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 .code { font-weight: 700; font-size: 1.05rem; letter-spacing: .01em; color: var(--accent); }
 .code.none { color: var(--muted); font-weight: 500; font-size: .9rem; }
 .name { font-size: .88rem; }
-.tags { display: flex; flex-wrap: wrap; gap: .25rem; }
+.tags { display: flex; flex-wrap: wrap; gap: .25rem; align-items: flex-start; align-content: flex-start; }
 .tag { font-size: .72rem; padding: .1rem .45rem; border-radius: 999px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border-soft); }
 .tag.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .tag.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
