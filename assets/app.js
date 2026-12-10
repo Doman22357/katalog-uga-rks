@@ -107,7 +107,7 @@ async function load() {
       fetchAll('katalog_types', 'sort'), fetchAll('katalog_items', 'id'), fetchAll('katalog_files', 'created_at'),
     ]);
     S.types = types; S.items = items;
-    S.hasTr = items.some(i => 'name_uk' in i); updTrField();
+    S.hasTr = items.some(i => 'name_uk' in i); renderLangChips();
     S.files = new Map();
     for (const f of files) { if (!S.files.has(f.item_id)) S.files.set(f.item_id, []); S.files.get(f.item_id).push(f); }
     S.groups = groupByCode(items);
@@ -159,9 +159,11 @@ function pdfPageCount(it) {
 }
 const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сторінки' : 'сторінок';
 /** Мова — кольорова плашка: у кожної мови свій колір. */
-const LANG_CLS = { 'укр': 'l-uk', 'рос': 'l-ru', 'рум': 'l-ro', 'бол/рум/молд': 'l-bg', 'англ': 'l-en', 'молд': 'l-md', 'бол': 'l-bl' };
+const LANG_CLS = { 'укр': 'l-uk', 'рос': 'l-ru', 'рум': 'l-ro', 'молд': 'l-md', 'бол': 'l-bl', 'англ': 'l-en' };
 const langCls = l => LANG_CLS[String(l || '').trim().toLowerCase()] || 'l-x';
-const langTag = l => l ? `<span class="tag lang ${langCls(l)}">${esc(l)}</span>` : '';
+/** Кілька мов зберігаються в одному полі через «/»: «укр/рос/рум». */
+const splitLangs = l => [...new Set(String(l || '').split(/[\/,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean))];
+const langTag = l => splitLangs(l).map(x => `<span class="tag lang ${langCls(x)}">${esc(x)}</span>`).join('');
 /** Назва + переклад українською з нового рядка (для іноземних мов). */
 const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
 function card(it) {
@@ -603,14 +605,32 @@ $('#fOldFiles').addEventListener('click', async e => {
 });
 
 function updTrField() {
-  const l = $('#fLang').value.trim().toLowerCase();
-  $('#fTrWrap').hidden = !S.hasTr || l === '' || l === 'укр';
+  const ls = splitLangs($('#fLang').value);
+  $('#fTrWrap').hidden = !S.hasTr || !ls.some(l => l !== 'укр');
 }
-$('#fLang').addEventListener('input', updTrField);
+/** Мови у формі: кнопки (можна натиснути кілька) + поле «Інша мова». */
+function renderLangChips() {
+  const cur = splitLangs($('#fLang').value);
+  const all = [...new Set([...Object.keys(LANG_CLS), ...cur])];
+  $('#fLangChips').innerHTML = all.map(l => `<button type="button" class="chip" data-lang="${esc(l)}" aria-pressed="${cur.includes(l)}">${esc(l)}</button>`).join('');
+  updTrField();
+}
+function setLangs(ls) { $('#fLang').value = ls.join('/'); renderLangChips(); }
+$('#fLangChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-lang]'); if (!b) return;
+  const l = b.dataset.lang, cur = splitLangs($('#fLang').value);
+  setLangs(cur.includes(l) ? cur.filter(x => x !== l) : [...cur, l]);
+});
+function addOtherLang() {
+  const add = splitLangs($('#fLangOther').value); if (!add.length) return;
+  setLangs([...new Set([...splitLangs($('#fLang').value), ...add])]); $('#fLangOther').value = '';
+}
+$('#fLangAdd').onclick = addOtherLang;
+$('#fLangOther').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addOtherLang(); } });
 function resetForm() {
   S.editId = null; $('#addF').reset();
   $('#formTitle').textContent = 'Нова позиція'; $('#cancelEdit').hidden = true; $('#saveBtn').textContent = 'Зберегти позицію';
-  $('#saveMsg').textContent = ''; renderOldFiles(); suggest(); updTrField();
+  $('#saveMsg').textContent = ''; $('#fLang').value = ''; renderOldFiles(); suggest(); renderLangChips();
 }
 function startEdit(it) {
   S.editId = it.id;
@@ -621,7 +641,7 @@ function startEdit(it) {
   $('#fNote').value = it.note || ''; $('#fPages').value = (it.pages || []).join(', '); $('#fFiles').value = '';
   $('#formTitle').textContent = 'Редагування: ' + (it.code || it.name);
   $('#cancelEdit').hidden = false; $('#saveBtn').textContent = 'Зберегти зміни'; $('#saveMsg').textContent = '';
-  renderOldFiles(); checkCode(); updTrField(); show('add'); window.scrollTo(0, 0);
+  renderOldFiles(); checkCode(); renderLangChips(); show('add'); window.scrollTo(0, 0);
 }
 $('#cancelEdit').onclick = () => { resetForm(); show('search'); };
 
@@ -639,7 +659,7 @@ $('#addF').addEventListener('submit', async e => {
   e.preventDefault();
   const msg = $('#saveMsg'); msg.className = 'msg';
   const data = {
-    firm: $('#fFirm').value, type: $('#fType').value, lang: $('#fLang').value.trim(),
+    firm: $('#fFirm').value, type: $('#fType').value, lang: splitLangs([$('#fLang').value, $('#fLangOther').value].join('/')).join('/'),
     name: $('#fName').value.trim(), ...(S.hasTr ? { name_uk: $('#fTr').value.trim() } : {}), code: toCyr($('#fCode').value).trim(), size: $('#fSize').value.trim(), note: $('#fNote').value.trim(),
     pages: [...new Set(($('#fPages').value.match(/\d+/g) || []).map(Number))],
   };

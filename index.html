@@ -84,10 +84,12 @@
           <div class="row" style="flex-wrap:nowrap"><input class="input" id="fCode" required placeholder="П42">
           <button type="button" class="btn btn-sm" id="nextBtn" title="Наступний вільний номер">Наступний</button></div>
           <div class="msg" id="codeMsg"></div></div>
-        <div class="field"><label class="label" for="fLang">Мова</label>
-          <input class="input" id="fLang" list="langs">
-          <datalist id="langs"><option value="укр"><option value="рос"><option value="рум"><option value="бол/рум/молд"><option value="англ"></datalist></div>
       </div>
+      <div class="field"><span class="label">Мова (можна кілька)</span>
+        <input type="hidden" id="fLang">
+        <div class="chips lang-chips" id="fLangChips"></div>
+        <div class="row lang-other" style="flex-wrap:nowrap"><input class="input" id="fLangOther" aria-label="Інша мова">
+          <button type="button" class="btn btn-sm" id="fLangAdd">Додати мову</button></div></div>
       <div class="field"><label class="label" for="fName">Назва <span class="req">*</span></label>
         <input class="input" id="fName" required></div>
       <div class="field" id="fTrWrap" hidden><label class="label" for="fTr">Переклад українською</label>
