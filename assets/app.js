@@ -73,7 +73,8 @@ async function load() {
     S.groups = groupByCode(items);
     S.loaded = true;
     $('#loadMsg').hidden = true;
-    renderFilters(); render(); updDup(); renderBill();
+    renderFilters(); render(); updDup(); renderBill(); saveOrder();
+    if (!$('#t-order').hidden) renderOrder();
     if (!$('#t-dup').hidden) renderDup();
     if (!$('#t-types').hidden) renderTypes();
   } catch (e) {
@@ -83,12 +84,13 @@ async function load() {
 }
 
 /* ---------------- вкладки ---------------- */
-const TABS = ['search', 'bill', 'add', 'dup', 'types', 'login'];
+const TABS = ['search', 'bill', 'order', 'add', 'dup', 'types', 'login'];
 function show(t) {
   if ((t === 'add' || t === 'types') && !S.editor) t = 'search';
   document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
   for (const s of TABS) $('#t-' + s).hidden = s !== t;
   if (t === 'dup') renderDup();
+  if (t === 'order') renderOrder();
   if (t === 'types') renderTypes();
   if (t === 'add' && !S.editId) suggest();
 }
@@ -118,7 +120,7 @@ function card(it) {
       <span class="name">${esc(it.name)}</span>
       <span class="tags">${tags}</span>
       <span class="tags flags">${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
-      <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
+      <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span>${ordCtl(it)}</div>
     </div></div>`;
 }
 function render() {
@@ -137,9 +139,10 @@ function render() {
 }
 $('#more').onclick = () => { S.shown += 60; render(); };
 $('#res').addEventListener('click', e => {
+  if (e.target.closest('.ord-ctl')) { const a = e.target.closest('[data-ord]'); if (a) { e.stopPropagation(); addToOrder(a.dataset.ord, true); } return; }
   const c = e.target.closest('.item'); if (c) openItem(c.dataset.id);
 });
-$('#res').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.item'); if (c) openItem(c.dataset.id); } });
+$('#res').addEventListener('keydown', e => { if (e.target.closest('.ord-ctl')) { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); return; } if (e.key === 'Enter') { const c = e.target.closest('.item'); if (c) openItem(c.dataset.id); } });
 
 async function rotateItem(id) {
   const it = S.items.find(x => x.id === id); if (!it) return;
@@ -171,11 +174,16 @@ function openItem(id) {
   const pdfs = files.filter(f => !isImg(f));
   if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
   if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
+  h += `<div class="row" style="margin-top:1rem">${ORD.has(it.id)
+    ? `<span class="tag ok">✓ У замовленні</span> <label class="muted" style="font-size:.85rem">Кількість, шт <input class="input ord-qty" id="dQty" type="number" min="0" step="1" inputmode="numeric" value="${esc(ORD.get(it.id) ?? '')}"></label>`
+    : '<button class="btn" id="dOrd">＋ До замовлення</button>'}</div>`;
   if (S.editor) h += `<div class="row" style="margin-top:1rem">
       <button class="btn btn-primary" id="dEdit">Редагувати</button>
       ${pics.length ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
       <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span></div>`;
   $('#dBody').innerHTML = h;
+  if ($('#dOrd')) $('#dOrd').onclick = () => { addToOrder(it.id); openItem(it.id); $('#dQty').focus(); };
+  if ($('#dQty')) { $('#dQty').oninput = e => setQty(it.id, e.target.value); $('#dQty').onchange = () => render(); }
   if (S.editor) {
     $('#dEdit').onclick = () => { dlg.close(); startEdit(it); };
     if ($('#dRot')) $('#dRot').onclick = () => rotateItem(it.id);
@@ -619,6 +627,96 @@ $('#typeF').addEventListener('submit', async e => {
   m.className = 'msg ok'; m.textContent = 'Тип додано.'; $('#typeF').reset();
   await load();
 });
+
+/* ---------------- замовлення ---------------- */
+const ORD = new Map(); // id → кількість (число або '')
+try { for (const [id, q] of JSON.parse(localStorage.getItem('order') || '[]')) ORD.set(id, q); } catch { /* порожньо */ }
+function saveOrder() {
+  try { localStorage.setItem('order', JSON.stringify([...ORD])); } catch { /* сховище недоступне */ }
+  $('#ordN').textContent = ORD.size ? `(${ORD.size})` : '';
+}
+function ordCtl(it) {
+  if (!ORD.has(it.id)) return `<span class="ord-ctl"><button class="btn btn-icon btn-sm ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення">+</button></span>`;
+  return `<span class="ord-ctl in" title="У замовленні"><span class="ord-ok" aria-hidden="true">✓</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></span>`;
+}
+function addToOrder(id, focus) {
+  if (!ORD.has(id)) { ORD.set(id, ''); saveOrder(); }
+  render();
+  if (focus) { const i = document.querySelector(`#res [data-qty="${CSS.escape(id)}"]`); if (i) i.focus(); }
+  toast('Додано до замовлення');
+}
+function setQty(id, v) {
+  const n = String(v).replace(/\s/g, '');
+  ORD.set(id, n === '' ? '' : Math.max(0, Math.round(+n.replace(',', '.')) || 0));
+  saveOrder();
+}
+$('#res').addEventListener('input', e => { const i = e.target.closest('[data-qty]'); if (i) setQty(i.dataset.qty, i.value); });
+function orderRows() {
+  const rows = [];
+  for (const [id, qty] of ORD) { const it = S.items.find(x => x.id === id); if (it) rows.push({ it, qty }); }
+  return FIRMS.map(f => ({ firm: f, rows: rows.filter(r => r.it.firm === f) })).filter(g => g.rows.length);
+}
+function renderOrder() {
+  saveOrder();
+  const groups = orderRows();
+  $('#ordActions').hidden = !groups.length; $('#ordMsg').textContent = '';
+  if (!groups.length) { $('#ordOut').innerHTML = '<p class="muted">Замовлення порожнє. Знайдіть позицію в пошуку й натисніть <b>+</b>.</p>'; return; }
+  $('#ordOut').innerHTML = groups.map(g => `<h3 class="ord-firm"><span class="firm ${fcls(g.firm)}">${esc(g.firm)}</span></h3>
+    <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th class="hm">Макет</th><th>Позиція</th><th class="hm">Тип</th><th></th></tr></thead><tbody>${
+    g.rows.map(({ it, qty }, k) => { const src = mainImage(it); return `<tr>
+      <td>${k + 1}</td><td><b>${esc(it.code)}</b></td>
+      <td><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
+      <td class="hm">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : ''}</td>
+      <td><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}</button></td>
+      <td class="muted hm">${esc(it.type)}${it.lang ? ', ' + esc(it.lang) : ''}</td>
+      <td><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
+  }</tbody></table></div>`).join('');
+}
+$('#ordOut').addEventListener('input', e => { const i = e.target.closest('[data-q]'); if (i) { setQty(i.dataset.q, i.value); i.classList.toggle('empty', i.value === ''); } });
+$('#ordOut').addEventListener('click', e => {
+  const d = e.target.closest('[data-del]'); if (d) { ORD.delete(d.dataset.del); renderOrder(); render(); return; }
+  const v = e.target.closest('[data-view]'); if (v) { openViewer(v.dataset.view, v.dataset.title, +v.dataset.r || 0); return; }
+  const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
+});
+function orderText() {
+  const date = new Date().toLocaleDateString('uk-UA');
+  return orderRows().map(g => `Замовлення ${g.firm} від ${date}\n` + g.rows.map(({ it, qty }, k) =>
+    `${k + 1}. ${it.code} — ${it.type} «${it.name}»${it.lang ? ', ' + it.lang : ''} — ${qty === '' ? '? шт' : formatQty(qty) + ' шт'}`).join('\n')).join('\n\n');
+}
+function missingQty() { return orderRows().reduce((n, g) => n + g.rows.filter(r => r.qty === '' || r.qty === 0).length, 0); }
+$('#ordCopy').onclick = async () => {
+  const m = $('#ordMsg'), miss = missingQty(), text = orderText();
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select();
+    try { document.execCommand('copy'); } finally { t.remove(); }
+  }
+  m.className = 'msg ' + (miss ? 'warn' : 'ok');
+  m.textContent = 'Скопійовано — вставте в лист чи месенджер друкарні.' + (miss ? ` Без кількості: ${miss}.` : '');
+};
+$('#ordXlsx').onclick = async () => {
+  try {
+    const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+    const wb = XLSX.utils.book_new();
+    for (const g of orderRows()) {
+      const ws = XLSX.utils.json_to_sheet(g.rows.map(({ it, qty }, k) => ({ '№': k + 1, 'Код': it.code, 'Тип': it.type, 'Назва': it.name, 'Мова': it.lang, 'Розмір': it.size, 'Кількість, шт': qty === '' ? null : qty })));
+      ws['!cols'] = [{ wch: 4 }, { wch: 10 }, { wch: 18 }, { wch: 55 }, { wch: 8 }, { wch: 12 }, { wch: 14 }];
+      XLSX.utils.book_append_sheet(wb, ws, g.firm);
+    }
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = 'Замовлення ' + new Date().toLocaleDateString('uk-UA') + '.xlsx';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (err) { toast('Не вдалося вивантажити: ' + errText(err)); }
+};
+$('#ordClear').onclick = e => {
+  const b = e.currentTarget;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.className = 'btn btn-danger'; b.textContent = 'Точно очистити?'; return; }
+  b.dataset.sure = ''; b.className = 'btn'; b.textContent = 'Очистити';
+  ORD.clear(); renderOrder(); render();
+};
 
 /* ---------------- Excel ---------------- */
 $('#exportBtn').onclick = async () => {
