@@ -109,3 +109,16 @@ test('кількість не вгадується з ціни, якщо біл�
   const { parseQty } = await import('../assets/lib.js');
   assert.equal(parseQty(' а| тис 7975,00| 1 500,00'), null);
 });
+
+test('клітинки таблиці: лінії знаходяться, штрих літери — ні', async () => {
+  const { findTableCells } = await import('../assets/lib.js');
+  const w = 300, h = 80, g = new Uint8ClampedArray(w * h).fill(230);
+  const px = (x, y) => { g[y * w + x] = 20; };
+  for (const y of [10, 30, 50, 70]) for (let x = 10; x < 290; x++) px(x, y);
+  for (const x of [10, 60, 200, 289]) for (let y = 10; y <= 70; y++) px(x, y);
+  for (let y = 33; y <= 48; y++) px(100, y); // високий штрих літери лише в одному рядку
+  for (let x = 20; x < 40; x++) px(x, 20); // трохи «тексту», щоб був розкид яскравості
+  const rows = findTableCells(g, w, h);
+  assert.equal(rows.length, 3);
+  for (const r of rows) assert.equal(r.cells.length, 3);
+});

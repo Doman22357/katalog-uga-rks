@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, BUCKET } from './config.js';
-import { FIRMS, norm, search, nextCode, groupByCode, parseBill, linesFromPdfItems, formatQty, toCyr, cleanForOcr } from './lib.js';
+import { FIRMS, norm, search, nextCode, groupByCode, parseBill, linesFromPdfItems, formatQty, toCyr, cleanForOcr, findTableCells, inkBox, darkThreshold } from './lib.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -294,17 +294,91 @@ function billLinesOnly(text) {
     /шт|тис/i.test(s) || parseBill(s, S.items, S.buyer).some(r => r.hits.length)
   )).join('\n');
 }
-async function ocrCanvas(canvas) {
+async function newWorker(logger) {
   if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   setOcr('Готую розпізнавання… (перший раз завантажується словник, до хвилини)', 0);
-  const worker = await window.Tesseract.createWorker('ukr', 1, {
-    logger: m => { if (m.status === 'recognizing text') setOcr('Розпізнаю текст…', m.progress); },
-  });
+  return window.Tesseract.createWorker('ukr', 1, logger ? { logger } : {});
+}
+async function ocrCanvas(canvas) {
+  const worker = await newWorker(m => { if (m.status === 'recognizing text') setOcr('Розпізнаю текст…', m.progress); });
   try {
     await worker.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
     const { data } = await worker.recognize(canvas);
     return data.text;
   } finally { await worker.terminate(); }
+}
+/** Сірий масив пікселів області картинки. */
+function grayOf(src, r) {
+  const c = document.createElement('canvas'); c.width = r.w; c.height = r.h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  const d = ctx.getImageData(0, 0, r.w, r.h).data, g = new Uint8ClampedArray(r.w * r.h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+  return g;
+}
+/** Збільшена й контрастна картинка однієї клітинки. */
+function cellCanvas(gray, w, b, T) {
+  const bw = b.x2 - b.x1 + 5, bh = b.y2 - b.y1 + 5, k = Math.max(1, Math.min(8, 48 / bh)), pad = 16;
+  const c = document.createElement('canvas');
+  c.width = Math.round(bw * k) + pad * 2; c.height = Math.round(bh * k) + pad * 2;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  const t = document.createElement('canvas'); t.width = bw; t.height = bh;
+  const tc = t.getContext('2d'), img = tc.createImageData(bw, bh);
+  let lo = 255;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) lo = Math.min(lo, gray[(b.y1 - 2 + y) * w + b.x1 - 2 + x] ?? 255);
+  const span = Math.max(1, T * 1.6 - lo);
+  for (let y = 0, i = 0; y < bh; y++) for (let x = 0; x < bw; x++, i += 4) {
+    const v = Math.max(0, Math.min(255, ((gray[(b.y1 - 2 + y) * w + b.x1 - 2 + x] ?? 255) - lo) * 255 / span));
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  tc.putImageData(img, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(t, pad, pad, c.width - pad * 2, c.height - pad * 2);
+  return c;
+}
+/** Чорно-біла копія картинки. */
+function binarized(src, th) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const ctx = c.getContext('2d'); ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = d[i] > th ? 255 : 0;
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+/** Розпізнає таблицю по клітинках. Повертає текст або null, якщо таблицю не знайдено. */
+async function ocrTable(src, r) {
+  r = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) };
+  const gray = grayOf(src, r), T = darkThreshold(gray);
+  const rows = findTableCells(gray, r.w, r.h, T);
+  const jobs = [];
+  rows.forEach((row, i) => row.cells.forEach(([x1, x2], j) => {
+    const b = inkBox(gray, r.w, x1 + 1, row.y1 + 1, x2 - 1, row.y2 - 1, T);
+    if (b) jobs.push({ i, j, b });
+  }));
+  if (rows.length < 2 || jobs.length < 4) return null;
+  const worker = await newWorker();
+  const out = rows.map(row => row.cells.map(() => ''));
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: '7' });
+    for (let n = 0; n < jobs.length; n++) {
+      setOcr('Розпізнаю клітинки таблиці…', n / jobs.length);
+      const { i, j, b } = jobs[n];
+      const cv = cellCanvas(gray, r.w, b, T);
+      let t = (await worker.recognize(cv)).data.text.replace(/\s+/g, ' ').trim();
+      // одна-дві літери без змісту (часто це коротке число, напр. «4») — ще раз як число
+      if (!/[0-9A-Za-zА-Яа-яІіЇїЄєҐґ]{2}|\d/.test(t) && (b.x2 - b.x1) < (b.y2 - b.y1) * 4) {
+        const bw = binarized(cv, 160);
+        for (const psm of ['7', '8', '10']) {
+          await worker.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '0123456789,.' });
+          const n2 = (await worker.recognize(bw)).data.text.trim();
+          if (/\d/.test(n2)) { t = n2; break; }
+        }
+        await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '' });
+      }
+      out[i][j] = t;
+    }
+  } finally { await worker.terminate(); }
+  return out.map(cells => cells.filter(Boolean).join(' | ')).filter(Boolean).join('\n');
 }
 /** Вирізає область, збільшує й робить чорно-білою без ліній таблиці. */
 function prepareForOcr(src, r) {
@@ -391,7 +465,11 @@ async function runCropOcr(useSel) {
   const src = CROP.src, s = useSel && CROP.sel;
   const r = s ? { x: s.x * src.width, y: s.y * src.height, w: s.w * src.width, h: s.h * src.height } : { x: 0, y: 0, w: src.width, h: src.height };
   $('#cropDlg').close();
-  try { putBillText(await ocrCanvas(prepareForOcr(src, r)), !!s); }
+  try {
+    const table = await ocrTable(src, r);
+    const text = table && billLinesOnly(table) ? table : await ocrCanvas(prepareForOcr(src, r));
+    putBillText(text, !!s);
+  }
   catch (err) { setOcr('Не вдалося розпізнати: ' + errText(err), null); }
 }
 $('#cropGo').onclick = () => runCropOcr(true);

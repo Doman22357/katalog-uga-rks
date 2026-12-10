@@ -220,3 +220,87 @@ export function linesFromPdfItems(items) {
 }
 
 export const formatQty = v => v == null ? '' : v.toLocaleString('uk-UA', { maximumFractionDigits: 3 });
+
+/** Поріг темного: середина між 1% найтемніших і 1% найсвітліших пікселів. */
+export function darkThreshold(gray) {
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const cut = gray.length * 0.01; let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > cut) { lo = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > cut) { hi = i; break; } }
+  return (lo + hi) / 2;
+}
+function clusters(flags, minGap = 1) {
+  const out = []; let s = -1;
+  for (let i = 0; i <= flags.length; i++) {
+    if (i < flags.length && flags[i]) { if (s < 0) s = i; }
+    else if (s >= 0) {
+      const last = out[out.length - 1];
+      if (last && s - last[1] <= minGap) last[1] = i - 1; else out.push([s, i - 1]);
+      s = -1;
+    }
+  }
+  return out;
+}
+/**
+ * Шукає клітинки таблиці за лініями. Повертає рядки таблиці:
+ * [{ y1, y2, cells: [[x1, x2], …] }] — межі всередині ліній.
+ */
+export function findTableCells(gray, w, h, T = darkThreshold(gray)) {
+  const dark = new Uint8Array(w * h);
+  for (let i = 0; i < dark.length; i++) dark[i] = gray[i] < T ? 1 : 0;
+  // горизонтальні лінії: довгий суцільний відрізок (з допуском на нахил ±2 рядки)
+  const hFlag = new Uint8Array(h), minRun = Math.max(40, w * 0.25);
+  for (let y = 0; y < h; y++) {
+    let run = 0, best = 0, gapLeft = 0;
+    for (let x = 0; x < w; x++) {
+      let d = 0;
+      for (let k = Math.max(0, y - 2); k <= Math.min(h - 1, y + 2) && !d; k++) d = dark[k * w + x];
+      if (d) { run++; gapLeft = 3; if (run > best) best = run; }
+      else if (gapLeft > 0) { gapLeft--; run++; } else run = 0;
+    }
+    hFlag[y] = best >= minRun ? 1 : 0;
+  }
+  // центральні рядки кожної групи (група розмита на ±2 через допуск)
+  const hl = clusters(hFlag).map(([a, b]) => [Math.min(b, a + 2), Math.max(a, b - 2)]);
+  const rows = [];
+  for (let i = 0; i + 1 < hl.length; i++) {
+    const y1 = hl[i][1] + 2, y2 = hl[i + 1][0] - 2, hb = y2 - y1 + 1;
+    if (hb < 6 || hb > Math.max(60, h / 6)) continue;
+    const vFlag = new Uint8Array(w);
+    for (let x = 0; x < w; x++) {
+      let n = 0;
+      for (let y = y1; y <= y2; y++) {
+        const r = y * w;
+        if (dark[r + x] || (x > 0 && dark[r + x - 1]) || (x + 1 < w && dark[r + x + 1])) n++;
+      }
+      vFlag[x] = n >= hb * 0.85 ? 1 : 0;
+    }
+    const vl = clusters(vFlag, 2);
+    if (vl.length >= 3) rows.push({ y1, y2, vl, li: i });
+  }
+  // таблиця — це рядки, що йдуть підряд (спільна лінія між ними)
+  let g = 0;
+  rows.forEach((r, k) => { if (k && r.li !== rows[k - 1].li + 1) g++; r.g = g; });
+  // справжня вертикальна лінія є в більшості рядків; штрих літери (напр. «Е») — лише в одному
+  const near = (a, b) => a[0] - 4 <= b[1] && b[0] - 4 <= a[1];
+  return rows.map(({ y1, y2, vl, g }) => {
+    const same = rows.filter(r => r.g === g), need = Math.ceil(same.length / 2);
+    const keep = vl.filter(v => same.filter(r => r.vl.some(u => near(u, v))).length >= need);
+    const cells = [];
+    for (let k = 0; k + 1 < keep.length; k++) {
+      const x1 = keep[k][1] + 3, x2 = keep[k + 1][0] - 3;
+      if (x2 - x1 >= 4) cells.push([x1, x2]);
+    }
+    return { y1, y2, cells };
+  }).filter(r => r.cells.length >= 2);
+}
+/** Рамка чорнила всередині області або null, якщо там порожньо. */
+export function inkBox(gray, w, x1, y1, x2, y2, T) {
+  let a = Infinity, b = -1, c = Infinity, d = -1, n = 0;
+  for (let y = y1; y <= y2; y++) for (let x = x1; x <= x2; x++) {
+    if (gray[y * w + x] < T) { n++; if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; }
+  }
+  return n >= 4 ? { x1: a, x2: b, y1: c, y2: d } : null;
+}
