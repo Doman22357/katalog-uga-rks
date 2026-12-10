@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Каталог макетів — ЮГА-Сервіс / РКС-ПРОМ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+<script>try{var t=localStorage.getItem('theme');if(t==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
+</head>
+<body>
+<header class="header">
+  <div class="header-in">
+    <div class="logo"><span class="logo-mark">КМ</span><div>Каталог макетів<small>ЮГА-Сервіс · РКС-ПРОМ</small></div></div>
+    <span class="who" id="who"></span>
+    <button class="btn btn-sm" id="exportBtn" title="Вивантажити весь каталог в Excel">⬇ Excel</button>
+    <button class="btn btn-sm" id="loginBtn">Увійти</button>
+    <button class="btn btn-sm" id="logoutBtn" hidden>Вийти</button>
+    <button class="btn btn-icon" id="themeBtn" title="Світла / темна тема" aria-label="Світла або темна тема">☾</button>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-t="search" aria-selected="true">Пошук</button>
+    <button class="tab" role="tab" data-t="bill">Розшифровка рахунку</button>
+    <button class="tab needw" role="tab" data-t="add" hidden>Додати позицію</button>
+    <button class="tab" role="tab" data-t="dup">Повтори кодів <span class="cnt" id="dupN"></span></button>
+    <button class="tab needw" role="tab" data-t="types" hidden>Типи документів</button>
+  </nav>
+</header>
+
+<main>
+  <div id="loadMsg" class="msg">Завантаження каталогу…</div>
+
+  <!-- Пошук -->
+  <section id="t-search">
+    <div class="search">
+      <input class="input" id="q" type="search" placeholder="Код або назва: П34, ел 38, лукосажалка…" autocomplete="off" aria-label="Пошук за кодом або назвою">
+    </div>
+    <div class="chips" id="ff" aria-label="Фірма"></div>
+    <div class="chips" id="tf" aria-label="Тип документа"></div>
+    <div class="stat" id="stat"></div>
+    <div class="items" id="res"></div>
+    <div class="more"><button class="btn" id="more" hidden>Показати ще</button></div>
+  </section>
+
+  <!-- Рахунок -->
+  <section id="t-bill" hidden>
+    <div class="card surface">
+      <h2>Розшифровка рахунку</h2>
+      <p class="muted" style="margin-top:0">Виберіть фірму-покупця й вставте рядки з рахунку або накладної. Код може бути з пробілом («ЕЛ 38», «Е 56.15»), кількість у «тис.шт» перераховується в штуки.</p>
+      <div class="label">Покупець (на кого рахунок)</div>
+      <div class="bill-firm" id="billFirm"></div>
+      <div class="field">
+        <label class="label" for="billIn">Рядки рахунку</label>
+        <textarea class="input" id="billIn" placeholder="1  Етикетка Е 56.15   4  тис.шт  375,00  1 500,00&#10;2  Етикетка ЕЛ 38   0,53  тис.шт  17 250,00  9 142,50"></textarea>
+      </div>
+      <div class="drop">
+        <div class="row">
+          <label class="btn btn-sm" for="billFile">📷 Фото або PDF рахунку</label>
+          <input type="file" id="billFile" accept="image/*,application/pdf" hidden>
+          <span id="ocrMsg">Текст розпізнається прямо в браузері, потім його можна поправити.</span>
+        </div>
+        <div class="progress" id="ocrBar" hidden><i></i></div>
+      </div>
+      <div class="bill-out" id="billOut"></div>
+    </div>
+  </section>
+
+  <!-- Додати / редагувати -->
+  <section id="t-add" hidden>
+    <form class="card surface" id="addF" autocomplete="off">
+      <h2 id="formTitle">Нова позиція</h2>
+      <div class="grid2">
+        <div class="field"><label class="label" for="fFirm">Фірма <span class="req">*</span></label>
+          <select class="input" id="fFirm" required><option>РКС-ПРОМ</option><option>ЮГА-Сервіс</option></select></div>
+        <div class="field"><label class="label" for="fType">Тип документа <span class="req">*</span></label>
+          <select class="input" id="fType" required></select></div>
+        <div class="field"><label class="label" for="fCode">Код <span class="req">*</span></label>
+          <div class="row" style="flex-wrap:nowrap"><input class="input" id="fCode" required placeholder="П42">
+          <button type="button" class="btn btn-sm" id="nextBtn" title="Наступний вільний номер">Наступний</button></div>
+          <div class="msg" id="codeMsg"></div></div>
+        <div class="field"><label class="label" for="fLang">Мова</label>
+          <input class="input" id="fLang" list="langs" placeholder="укр">
+          <datalist id="langs"><option value="укр"><option value="рос"><option value="рум"><option value="бол/рум/молд"><option value="англ"></datalist></div>
+      </div>
+      <div class="field"><label class="label" for="fName">Назва <span class="req">*</span></label>
+        <input class="input" id="fName" required placeholder="Коренерізка електрична дискова"></div>
+      <div class="grid2">
+        <div class="field"><label class="label" for="fSize">Розмір</label><input class="input" id="fSize" placeholder="100*50"></div>
+        <div class="field"><label class="label" for="fPages">Сторінки каталогу дизайнерки</label><input class="input" id="fPages" placeholder="143, 144"></div>
+      </div>
+      <div class="field"><label class="label" for="fNote">Примітка</label><input class="input" id="fNote"></div>
+      <div class="field"><label class="label" for="fFiles">Файли макета (картинки або PDF, можна кілька)</label>
+        <input class="input" type="file" id="fFiles" multiple accept="image/*,application/pdf">
+        <ul class="files" id="fOldFiles"></ul></div>
+      <div class="row">
+        <button class="btn btn-primary" id="saveBtn" type="submit">Зберегти позицію</button>
+        <button class="btn" type="button" id="cancelEdit" hidden>Скасувати редагування</button>
+        <span class="msg" id="saveMsg"></span>
+      </div>
+    </form>
+  </section>
+
+  <!-- Повтори -->
+  <section id="t-dup" hidden>
+    <div class="card surface">
+      <h2>Повтори кодів</h2>
+      <p class="muted" style="margin-top:0">Коди, які мають кілька позицій. Нові повтори база не пропускає; ці — старі, розберемо пізніше.</p>
+      <div class="tbl-wrap" id="dupOut"></div>
+    </div>
+  </section>
+
+  <!-- Типи -->
+  <section id="t-types" hidden>
+    <div class="card surface">
+      <h2>Типи документів</h2>
+      <div class="tbl-wrap" id="typesOut"></div>
+      <h3>Новий тип</h3>
+      <form class="row" id="typeF" autocomplete="off">
+        <input class="input" id="ntName" placeholder="Назва, напр. Буклет" style="max-width:260px" required>
+        <input class="input" id="ntPre" placeholder="Літери коду, напр. Б" style="max-width:180px" required maxlength="3">
+        <button class="btn btn-primary" type="submit">Додати тип</button>
+      </form>
+      <div class="msg" id="typeMsg"></div>
+    </div>
+  </section>
+
+  <!-- Вхід -->
+  <section id="t-login" hidden>
+    <form class="card surface login" id="loginF">
+      <h2>Вхід для редагування</h2>
+      <p class="muted" style="margin-top:0">Переглядати каталог можна без входу. Редагує лише власник: введіть пошту, і на неї прийде посилання для входу.</p>
+      <div class="field"><label class="label" for="lEmail">Пошта</label><input class="input" type="email" id="lEmail" required autocomplete="email"></div>
+      <div class="row"><button class="btn btn-primary" type="submit">Надіслати посилання</button><button class="btn" type="button" id="loginCancel">Назад</button></div>
+      <div class="msg" id="loginMsg"></div>
+    </form>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="card dlg">
+  <div class="dlg-h"><div><div class="code" id="dCode"></div><h2 id="dName" style="font-weight:500"></h2></div>
+    <button class="btn btn-icon x" id="dClose" aria-label="Закрити">✕</button></div>
+  <div class="dlg-b" id="dBody"></div>
+</div></dialog>
+
+<dialog id="viewer"><div class="vw">
+  <div class="vw-bar">
+    <span class="t" id="vTitle"></span>
+    <button class="btn btn-sm" id="vOut" aria-label="Зменшити">−</button>
+    <button class="btn btn-sm" id="vFit">Вмістити</button>
+    <button class="btn btn-sm" id="vIn" aria-label="Збільшити">+</button>
+    <button class="btn btn-sm" id="vRot" title="Повернути (тільки на екрані)">↻</button>
+    <button class="btn btn-sm" id="vClose">Закрити ✕</button>
+  </div>
+  <div class="vw-area" id="vArea"><img id="vImg" alt=""></div>
+</div></dialog>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>

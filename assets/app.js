@@ -1,0 +1,531 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { SUPABASE_URL, SUPABASE_KEY, BUCKET } from './config.js';
+import { FIRMS, norm, search, nextCode, groupByCode, parseBill, linesFromPdfItems, formatQty, codeKeys, toCyr } from './lib.js';
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+});
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pageImg = p => 'img/p-' + String(p).padStart(3, '0') + '.jpg';
+const fcls = f => f === 'РКС-ПРОМ' ? 'f-r' : 'f-u';
+const pubUrl = path => sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+const isImg = f => String(f.mime).startsWith('image/');
+
+const S = {
+  items: [], types: [], files: new Map(), groups: new Map(),
+  loaded: false, editor: false, user: null,
+  firm: '', type: '', shown: 60, editId: null, buyer: FIRMS[0],
+};
+
+/* ---------------- службове ---------------- */
+let toastT;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
+}
+function errText(e) {
+  const m = e?.message || String(e);
+  if (e?.code === '23505' || /duplicate key|katalog_items_code_n_uniq/.test(m)) return 'Такий код уже є в каталозі.';
+  if (e?.code === '42501' || /row-level security|permission denied/i.test(m)) return 'Немає прав на зміну. Увійдіть як власник.';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'Немає зв’язку з базою. Перевірте інтернет.';
+  return m;
+}
+const conflict = it => { const g = S.groups.get(it.code_n); return g && g.length > 1; };
+const conflictFirms = it => { const g = S.groups.get(it.code_n); return g && new Set(g.map(o => o.firm)).size > 1; };
+
+/** Головна картинка позиції: перша картинка-файл або перша сторінка каталогу. */
+function mainImage(it) {
+  const f = (S.files.get(it.id) || []).find(isImg);
+  if (f) return pubUrl(f.path);
+  if (it.pages && it.pages.length) return pageImg(it.pages[0]);
+  return null;
+}
+/** Велика картинка в картці позиції: без порожніх полів, якщо не повернута набік. */
+function bigImgHtml(src, rot, alt = '') {
+  if (rot === 90 || rot === 270) return `<div class="ph">${imgHtml(src, rot, alt)}</div>`;
+  return `<img class="full" style="--rot:${rot || 0}deg" loading="lazy" src="${esc(src)}" alt="${esc(alt)}">`;
+}
+function imgHtml(src, rot, alt = '') {
+  const side = rot === 90 || rot === 270;
+  return `<img class="rimg${side ? ' side' : ''}" style="--rot:${rot || 0}deg" loading="lazy" src="${esc(src)}" alt="${esc(alt)}">`;
+}
+
+/* ---------------- завантаження ---------------- */
+async function fetchAll(table, order) {
+  const out = []; const step = 1000;
+  for (let from = 0; ; from += step) {
+    const { data, error } = await sb.from(table).select('*').order(order).range(from, from + step - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < step) return out;
+  }
+}
+async function load() {
+  try {
+    const [types, items, files] = await Promise.all([
+      fetchAll('katalog_types', 'sort'), fetchAll('katalog_items', 'id'), fetchAll('katalog_files', 'created_at'),
+    ]);
+    S.types = types; S.items = items;
+    S.files = new Map();
+    for (const f of files) { if (!S.files.has(f.item_id)) S.files.set(f.item_id, []); S.files.get(f.item_id).push(f); }
+    S.groups = groupByCode(items);
+    S.loaded = true;
+    $('#loadMsg').hidden = true;
+    renderFilters(); render(); updDup(); renderBill();
+    if (!$('#t-dup').hidden) renderDup();
+    if (!$('#t-types').hidden) renderTypes();
+  } catch (e) {
+    $('#loadMsg').className = 'msg bad';
+    $('#loadMsg').textContent = 'Не вдалося завантажити каталог: ' + errText(e);
+  }
+}
+
+/* ---------------- вкладки ---------------- */
+const TABS = ['search', 'bill', 'add', 'dup', 'types', 'login'];
+function show(t) {
+  if ((t === 'add' || t === 'types') && !S.editor) t = 'search';
+  document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
+  for (const s of TABS) $('#t-' + s).hidden = s !== t;
+  if (t === 'dup') renderDup();
+  if (t === 'types') renderTypes();
+  if (t === 'add' && !S.editId) suggest();
+}
+document.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => show(b.dataset.t));
+
+/* ---------------- пошук ---------------- */
+function renderFilters() {
+  $('#ff').innerHTML = [['', 'Усі фірми'], ...FIRMS.map(f => [f, f])]
+    .map(([v, l]) => `<button class="chip" aria-pressed="${v === S.firm}" data-f="${esc(v)}">${esc(l)}</button>`).join('');
+  $('#tf').innerHTML = [['', 'Усі типи'], ...S.types.map(t => [t.name, t.name])]
+    .map(([v, l]) => `<button class="chip" aria-pressed="${v === S.type}" data-ty="${esc(v)}">${esc(l)}</button>`).join('');
+  const cur = $('#fType').value;
+  $('#fType').innerHTML = S.types.map(t => `<option value="${esc(t.name)}">${esc(t.name)} (${esc(t.prefix)})</option>`).join('');
+  if (cur) $('#fType').value = cur;
+}
+$('#ff').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { S.firm = b.dataset.f; S.shown = 60; renderFilters(); render(); } };
+$('#tf').onclick = e => { const b = e.target.closest('[data-ty]'); if (b) { S.type = b.dataset.ty; S.shown = 60; renderFilters(); render(); } };
+$('#q').addEventListener('input', () => { S.shown = 60; if ($('#t-search').hidden) show('search'); render(); });
+
+function card(it) {
+  const src = mainImage(it), rot = it.rot || 0;
+  const tags = [it.type, it.lang, it.size].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+  return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
+    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}
+      ${S.editor && src ? `<button class="btn btn-icon btn-sm rot-btn" data-rot="${esc(it.id)}" title="Повернути макет (для всіх)" aria-label="Повернути">↻</button>` : ''}</div>
+    <div class="bd">
+      <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
+      <span class="name">${esc(it.name)}</span>
+      <span class="tags">${tags}${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
+      <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
+    </div></div>`;
+}
+function render() {
+  if (!S.loaded) return;
+  const q = $('#q').value.trim();
+  const { exact, rest } = search(S.items, q, { firm: S.firm, type: S.type });
+  const sorted = rest.slice().sort((a, b) => (a.code_n || '￿').localeCompare(b.code_n || '￿', 'uk', { numeric: true }));
+  $('#stat').textContent = q
+    ? (exact.length ? `Код «${q}»: точний збіг — ${exact.length}. Інших позицій: ${sorted.length}.` : `Знайдено позицій: ${sorted.length}.`)
+    : `Усього позицій: ${sorted.length}.`;
+  let h = '';
+  if (exact.length) h += `<div class="sep">Точний збіг коду</div>${exact.map(card).join('')}${sorted.length ? '<div class="sep">Схожі</div>' : ''}`;
+  h += sorted.slice(0, S.shown).map(card).join('');
+  $('#res').innerHTML = h || '<div class="empty">Нічого не знайдено. Перевірте код або спробуйте частину назви.</div>';
+  $('#more').hidden = sorted.length <= S.shown;
+}
+$('#more').onclick = () => { S.shown += 60; render(); };
+$('#res').addEventListener('click', e => {
+  const r = e.target.closest('[data-rot]');
+  if (r) { e.stopPropagation(); rotateItem(r.dataset.rot); return; }
+  const c = e.target.closest('.item'); if (c) openItem(c.dataset.id);
+});
+$('#res').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.item'); if (c) openItem(c.dataset.id); } });
+
+async function rotateItem(id) {
+  const it = S.items.find(x => x.id === id); if (!it) return;
+  const rot = ((it.rot || 0) + 90) % 360;
+  const { error } = await sb.from('katalog_items').update({ rot }).eq('id', id);
+  if (error) { toast('Не вдалося повернути: ' + errText(error)); return; }
+  it.rot = rot; render();
+  if ($('#dlg').open && $('#dlg').dataset.id === id) openItem(id);
+}
+
+/* ---------------- картка позиції ---------------- */
+function openItem(id) {
+  const it = S.items.find(x => x.id === id); if (!it) return;
+  const dlg = $('#dlg'); dlg.dataset.id = id;
+  $('#dCode').textContent = it.code || 'без коду';
+  $('#dName').textContent = it.name;
+  const others = (S.groups.get(it.code_n) || []).filter(o => o.id !== it.id);
+  const files = S.files.get(it.id) || [];
+  let h = `<dl class="kv"><dt>Фірма</dt><dd><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></dd>
+    <dt>Тип</dt><dd>${esc(it.type)}</dd>${it.lang ? `<dt>Мова</dt><dd>${esc(it.lang)}</dd>` : ''}
+    ${it.size ? `<dt>Розмір</dt><dd>${esc(it.size)}</dd>` : ''}${it.note ? `<dt>Примітка</dt><dd>${esc(it.note)}</dd>` : ''}
+    ${it.pages?.length ? `<dt>Сторінки каталогу</dt><dd>${it.pages.map(esc).join(', ')}</dd>` : ''}</dl>`;
+  if (others.length) h += `<p class="msg ${others.some(o => o.firm !== it.firm) ? 'bad' : 'warn'}">Цей код має ще: ${others.map(o => `<button class="lnk" data-open="${esc(o.id)}">${esc(o.firm + ' — ' + o.name)}</button>`).join('; ')}</p>`;
+  const pics = [
+    ...files.filter(isImg).map(f => ({ src: pubUrl(f.path), t: f.name })),
+    ...(it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p })),
+  ];
+  if (pics.length) h += `<div class="pics">${pics.map(p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`).join('')}</div>`;
+  const pdfs = files.filter(f => !isImg(f));
+  if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
+  if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
+  if (S.editor) h += `<div class="row" style="margin-top:1rem">
+      <button class="btn btn-primary" id="dEdit">Редагувати</button>
+      ${pics.length ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
+      <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span></div>`;
+  $('#dBody').innerHTML = h;
+  if (S.editor) {
+    $('#dEdit').onclick = () => { dlg.close(); startEdit(it); };
+    if ($('#dRot')) $('#dRot').onclick = () => rotateItem(it.id);
+    $('#dDel').onclick = async e => {
+      const b = e.currentTarget;
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.className = 'btn btn-danger'; b.textContent = 'Точно видалити?'; return; }
+      b.disabled = true;
+      try {
+        if (files.length) { const { error } = await sb.storage.from(BUCKET).remove(files.map(f => f.path)); if (error) throw error; }
+        const { error } = await sb.from('katalog_items').delete().eq('id', it.id); if (error) throw error;
+        dlg.close(); toast('Позицію видалено'); await load();
+      } catch (err) { $('#dMsg').className = 'msg bad'; $('#dMsg').textContent = 'Не вдалося видалити: ' + errText(err); b.disabled = false; }
+    };
+  }
+  if (!dlg.open) dlg.showModal();
+  $('#dBody').scrollTop = 0;
+}
+$('#dBody').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
+  const v = e.target.closest('[data-view]');
+  if (v) { const it = S.items.find(x => x.id === $('#dlg').dataset.id); openViewer(v.dataset.view, v.dataset.title, it?.rot || 0); }
+});
+$('#dClose').onclick = () => $('#dlg').close();
+$('#dlg').addEventListener('click', e => { if (e.target === $('#dlg')) $('#dlg').close(); });
+
+/* ---------------- перегляд з масштабуванням ---------------- */
+const V = { scale: 1, rot: 0, w: 0, h: 0 };
+function vApply() {
+  const img = $('#vImg');
+  img.style.width = V.w * V.scale + 'px';
+  img.style.height = V.h * V.scale + 'px';
+  img.style.transform = `rotate(${V.rot}deg)`;
+  const side = V.rot % 180 !== 0;
+  const W = (side ? V.h : V.w) * V.scale, H = (side ? V.w : V.h) * V.scale;
+  img.style.margin = side ? `${(H - V.h * V.scale) / 2}px ${(W - V.w * V.scale) / 2}px` : '0';
+}
+function vFit() {
+  const a = $('#vArea'); const side = V.rot % 180 !== 0;
+  const w = side ? V.h : V.w, h = side ? V.w : V.h;
+  if (!w || !h) return;
+  V.scale = Math.min((a.clientWidth - 16) / w, (a.clientHeight - 16) / h, 3);
+  vApply();
+}
+function vZoom(f) {
+  const a = $('#vArea');
+  const cx = (a.scrollLeft + a.clientWidth / 2) / a.scrollWidth, cy = (a.scrollTop + a.clientHeight / 2) / a.scrollHeight;
+  V.scale = Math.max(0.05, Math.min(V.scale * f, 8)); vApply();
+  a.scrollLeft = cx * a.scrollWidth - a.clientWidth / 2; a.scrollTop = cy * a.scrollHeight - a.clientHeight / 2;
+}
+function openViewer(src, title, rot) {
+  const img = $('#vImg');
+  V.rot = rot || 0; $('#vTitle').textContent = title || '';
+  img.onload = () => { V.w = img.naturalWidth; V.h = img.naturalHeight; vFit(); };
+  img.src = src;
+  $('#viewer').showModal();
+}
+$('#vIn').onclick = () => vZoom(1.35);
+$('#vOut').onclick = () => vZoom(1 / 1.35);
+$('#vFit').onclick = vFit;
+$('#vRot').onclick = () => { V.rot = (V.rot + 90) % 360; vFit(); };
+$('#vClose').onclick = () => $('#viewer').close();
+$('#vArea').addEventListener('wheel', e => { e.preventDefault(); vZoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+{
+  let drag = null; const a = $('#vArea');
+  a.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; drag = { x: e.clientX, y: e.clientY, l: a.scrollLeft, t: a.scrollTop }; a.classList.add('drag'); });
+  window.addEventListener('pointermove', e => { if (drag) { a.scrollLeft = drag.l - (e.clientX - drag.x); a.scrollTop = drag.t - (e.clientY - drag.y); } });
+  window.addEventListener('pointerup', () => { drag = null; a.classList.remove('drag'); });
+  a.addEventListener('dblclick', () => vZoom(2));
+}
+
+/* ---------------- рахунок ---------------- */
+function renderBillFirms() {
+  $('#billFirm').innerHTML = FIRMS.map(f => `<button class="chip" aria-pressed="${f === S.buyer}" data-buyer="${esc(f)}">${esc(f)}</button>`).join('');
+}
+$('#billFirm').onclick = e => { const b = e.target.closest('[data-buyer]'); if (b) { S.buyer = b.dataset.buyer; renderBillFirms(); renderBill(); } };
+function renderBill() {
+  if (!S.loaded) return;
+  const rows = parseBill($('#billIn').value, S.items, S.buyer).filter(r => r.code || r.hits.length);
+  if (!rows.length) { $('#billOut').innerHTML = '<p class="muted">Тут з’явиться розшифровка.</p>'; return; }
+  let n = 0;
+  const body = rows.map(r => {
+    n++;
+    if (!r.hits.length) return `<tr class="miss"><td>${n}</td><td><b>${esc(r.code || '?')}</b></td><td class="n">${esc(formatQty(r.qty))}</td><td></td>
+      <td colspan="2">Код не знайдено в каталозі <span class="muted">(«${esc(r.line)}»)</span></td></tr>`;
+    return r.hits.map((h, i) => {
+      const src = mainImage(h);
+      const flag = r.otherFirm ? `<span class="tag bad">код ${esc(h.firm)}</span>` : (r.alsoOther && i === 0 ? '<span class="tag warn">код є й в іншої фірми</span>' : '');
+      return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : esc(formatQty(r.qty))}</td>
+        <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
+        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
+        <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(h.lang) : ''}</span></td></tr>`;
+    }).join('');
+  }).join('');
+  $('#billOut').innerHTML = `<div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Фірма, тип</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+$('#billIn').addEventListener('input', renderBill);
+$('#billOut').addEventListener('click', e => {
+  const v = e.target.closest('[data-view]'); if (v) { openViewer(v.dataset.view, v.dataset.title, +v.dataset.r || 0); return; }
+  const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
+});
+
+// Розпізнавання фото / PDF прямо в браузері
+const loadScript = src => new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Не вдалося завантажити ' + src)); document.head.append(s); });
+function setOcr(text, pct) {
+  $('#ocrMsg').textContent = text;
+  $('#ocrBar').hidden = pct == null;
+  if (pct != null) $('#ocrBar').firstElementChild.style.width = Math.round(pct * 100) + '%';
+}
+/** Лишає тільки рядки, схожі на рядки таблиці рахунку. */
+function billLinesOnly(text) {
+  const g = S.groups;
+  return text.split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(s => s && (
+    /шт/i.test(s) || parseBill(s, S.items, S.buyer).some(r => r.hits.length && codeKeys(r.code).some(k => g.has(k)))
+  )).join('\n');
+}
+async function ocrImage(source) {
+  if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const { data } = await window.Tesseract.recognize(source, 'ukr', {
+    logger: m => { if (m.status === 'recognizing text') setOcr('Розпізнаю текст…', m.progress); else setOcr('Готую розпізнавання… (' + m.status + ')', m.progress || 0); },
+  });
+  return data.text;
+}
+async function readPdf(file) {
+  const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  let text = '';
+  for (let i = 1; i <= Math.min(pdf.numPages, 5); i++) {
+    const page = await pdf.getPage(i);
+    text += linesFromPdfItems((await page.getTextContent()).items) + '\n';
+  }
+  if (text.replace(/\s/g, '').length > 30) return text; // у PDF є текст — розпізнавати не треба
+  const page = await pdf.getPage(1);
+  const vp = page.getViewport({ scale: 2.5 });
+  const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+  await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+  return ocrImage(c);
+}
+$('#billFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    setOcr('Читаю файл…', 0);
+    const text = file.type === 'application/pdf' ? await readPdf(file) : await ocrImage(file);
+    const lines = billLinesOnly(text);
+    $('#billIn').value = lines || text;
+    renderBill();
+    setOcr(lines ? 'Готово. Перевірте рядки й за потреби поправте текст.' : 'Рядків з кодами не знайдено — нижче весь розпізнаний текст, поправте його.', null);
+  } catch (err) { setOcr('Не вдалося розпізнати: ' + errText(err), null); }
+};
+
+/* ---------------- додати / редагувати ---------------- */
+const prefOf = name => (S.types.find(t => t.name === name) || {}).prefix || '';
+function suggest() { if (S.loaded && !S.editId) { $('#fCode').value = nextCode(prefOf($('#fType').value), S.items); checkCode(); } }
+function checkCode() {
+  const n = norm(toCyr($('#fCode').value)), m = $('#codeMsg');
+  if (!n) { m.className = 'msg'; m.textContent = ''; return true; }
+  const taken = (S.groups.get(n) || []).filter(it => it.id !== S.editId);
+  if (taken.length) { m.className = 'msg bad'; m.textContent = 'Код уже є: ' + taken.map(t => `${t.firm} — ${t.name}`).join('; '); return false; }
+  const cyr = toCyr($('#fCode').value).trim();
+  m.className = 'msg ok'; m.textContent = 'Код вільний.' + (cyr !== $('#fCode').value.trim() ? ` Буде збережено як «${cyr}».` : ''); return true;
+}
+$('#fCode').addEventListener('input', checkCode);
+$('#fType').addEventListener('change', suggest);
+$('#nextBtn').onclick = () => { $('#fCode').value = nextCode(prefOf($('#fType').value), S.items); checkCode(); };
+
+function renderOldFiles() {
+  const files = S.editId ? (S.files.get(S.editId) || []) : [];
+  $('#fOldFiles').innerHTML = files.map(f => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || f.path)}</a>
+    <button type="button" class="btn btn-sm" data-delfile="${esc(f.id)}">Прибрати</button></li>`).join('');
+}
+$('#fOldFiles').addEventListener('click', async e => {
+  const b = e.target.closest('[data-delfile]'); if (!b) return;
+  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно прибрати?'; b.className = 'btn btn-sm btn-danger'; return; }
+  const f = (S.files.get(S.editId) || []).find(x => x.id === b.dataset.delfile); if (!f) return;
+  b.disabled = true;
+  const r1 = await sb.storage.from(BUCKET).remove([f.path]);
+  const r2 = r1.error ? r1 : await sb.from('katalog_files').delete().eq('id', f.id);
+  if (r2.error) { toast('Не вдалося прибрати файл: ' + errText(r2.error)); b.disabled = false; return; }
+  S.files.set(S.editId, (S.files.get(S.editId) || []).filter(x => x.id !== f.id));
+  renderOldFiles(); render();
+});
+
+function resetForm() {
+  S.editId = null; $('#addF').reset();
+  $('#formTitle').textContent = 'Нова позиція'; $('#cancelEdit').hidden = true; $('#saveBtn').textContent = 'Зберегти позицію';
+  $('#saveMsg').textContent = ''; renderOldFiles(); suggest();
+}
+function startEdit(it) {
+  S.editId = it.id;
+  if (!S.types.some(t => t.name === it.type)) S.types.push({ name: it.type, prefix: '' });
+  renderFilters();
+  $('#fFirm').value = it.firm; $('#fType').value = it.type; $('#fLang').value = it.lang || '';
+  $('#fName').value = it.name; $('#fCode').value = it.code; $('#fSize').value = it.size || '';
+  $('#fNote').value = it.note || ''; $('#fPages').value = (it.pages || []).join(', '); $('#fFiles').value = '';
+  $('#formTitle').textContent = 'Редагування: ' + (it.code || it.name);
+  $('#cancelEdit').hidden = false; $('#saveBtn').textContent = 'Зберегти зміни'; $('#saveMsg').textContent = '';
+  renderOldFiles(); checkCode(); show('add'); window.scrollTo(0, 0);
+}
+$('#cancelEdit').onclick = () => { resetForm(); show('search'); };
+
+async function uploadFiles(itemId, fileList) {
+  for (const file of fileList) {
+    const ext = (file.name.match(/\.([A-Za-z0-9]{1,5})$/) || [, file.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
+    const path = `${itemId}/${crypto.randomUUID()}.${ext}`;
+    const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (up.error) throw up.error;
+    const { error } = await sb.from('katalog_files').insert({ item_id: itemId, path, name: file.name, mime: file.type || '', size_bytes: file.size });
+    if (error) { await sb.storage.from(BUCKET).remove([path]); throw error; }
+  }
+}
+$('#addF').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = $('#saveMsg'); msg.className = 'msg';
+  const data = {
+    firm: $('#fFirm').value, type: $('#fType').value, lang: $('#fLang').value.trim(),
+    name: $('#fName').value.trim(), code: toCyr($('#fCode').value).trim(), size: $('#fSize').value.trim(), note: $('#fNote').value.trim(),
+    pages: [...new Set(($('#fPages').value.match(/\d+/g) || []).map(Number))],
+  };
+  if (!data.firm || !data.type || !data.name || !data.code) { msg.className = 'msg bad'; msg.textContent = 'Заповніть фірму, тип, назву й код.'; return; }
+  if (!checkCode()) { msg.className = 'msg bad'; msg.textContent = 'Такий код уже є — змініть код.'; return; }
+  const btn = $('#saveBtn'); btn.disabled = true; msg.textContent = 'Зберігаю…';
+  try {
+    let id = S.editId;
+    if (id) {
+      const { error } = await sb.from('katalog_items').update(data).eq('id', id); if (error) throw error;
+    } else {
+      const { data: row, error } = await sb.from('katalog_items').insert(data).select('id').single(); if (error) throw error;
+      id = row.id;
+    }
+    const files = [...$('#fFiles').files];
+    if (files.length) { msg.textContent = 'Завантажую файли…'; await uploadFiles(id, files); }
+    const wasEdit = !!S.editId;
+    await load(); resetForm(); show('search');
+    toast(wasEdit ? 'Зміни збережено' : 'Позицію додано');
+    openItem(id);
+  } catch (err) { msg.className = 'msg bad'; msg.textContent = 'Не збережено: ' + errText(err); }
+  finally { btn.disabled = false; }
+});
+
+/* ---------------- повтори ---------------- */
+function dupGroups() { return [...S.groups.entries()].filter(([, a]) => a.length > 1).sort((a, b) => a[0].localeCompare(b[0], 'uk', { numeric: true })); }
+function updDup() { const n = dupGroups().length; $('#dupN').textContent = n ? `(${n})` : ''; }
+function renderDup() {
+  const g = dupGroups();
+  $('#dupOut').innerHTML = g.length ? `<table class="tbl"><thead><tr><th>Код</th><th>Позиції</th></tr></thead><tbody>${g.map(([k, a]) =>
+    `<tr><td><b>${esc(k)}</b>${new Set(a.map(i => i.firm)).size > 1 ? ' <span class="tag bad">різні фірми</span>' : ''}</td><td>${a.map(i =>
+      `<div><button class="lnk" data-open="${esc(i.id)}">${esc(i.code)} — ${esc(i.name)}</button> <span class="firm ${fcls(i.firm)}">${esc(i.firm)}</span> <span class="muted">${esc(i.type)}${i.lang ? ', ' + esc(i.lang) : ''}</span></div>`).join('')}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted">Повторів немає.</p>';
+}
+$('#dupOut').addEventListener('click', e => { const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open); });
+
+/* ---------------- типи ---------------- */
+function renderTypes() {
+  const cnt = t => S.items.filter(i => i.type === t).length;
+  $('#typesOut').innerHTML = `<table class="tbl"><thead><tr><th>Тип</th><th>Літери коду</th><th>Позицій</th></tr></thead><tbody>${S.types.filter(t => t.prefix).map(t =>
+    `<tr><td>${esc(t.name)}</td><td><b>${esc(t.prefix)}</b></td><td class="n">${cnt(t.name)}</td></tr>`).join('')}</tbody></table>`;
+}
+$('#typeF').addEventListener('submit', async e => {
+  e.preventDefault();
+  const m = $('#typeMsg'), name = $('#ntName').value.trim(), pre = norm(toCyr($('#ntPre').value));
+  m.className = 'msg bad';
+  if (!name || !pre) { m.textContent = 'Вкажіть назву й літери.'; return; }
+  if (!/^[А-ЯІЇЄҐ]{1,3}$/.test(pre)) { m.textContent = 'Літери коду — від 1 до 3 українських великих літер.'; return; }
+  if (S.types.some(t => t.prefix && norm(t.prefix) === pre || t.name.toLowerCase() === name.toLowerCase())) { m.textContent = 'Такий тип або такі літери вже є.'; return; }
+  if (S.items.some(it => it.code_n.startsWith(pre) && /^\d/.test(it.code_n.slice(pre.length)))) { m.textContent = 'Коди з такими літерами вже використовуються. Оберіть інші.'; return; }
+  const { error } = await sb.from('katalog_types').insert({ name, prefix: pre, sort: 100 + S.types.length });
+  if (error) { m.textContent = 'Не вдалося: ' + errText(error); return; }
+  m.className = 'msg ok'; m.textContent = 'Тип додано.'; $('#typeF').reset();
+  await load();
+});
+
+/* ---------------- Excel ---------------- */
+$('#exportBtn').onclick = async () => {
+  if (!S.loaded) return;
+  const b = $('#exportBtn'); b.disabled = true;
+  try {
+    const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+    const wb = XLSX.utils.book_new();
+    for (const f of FIRMS) {
+      const rows = S.items.filter(i => i.firm === f)
+        .sort((a, b) => a.type.localeCompare(b.type, 'uk') || a.code_n.localeCompare(b.code_n, 'uk', { numeric: true }))
+        .map(i => ({ 'Код': i.code, 'Тип': i.type, 'Назва': i.name, 'Мова': i.lang, 'Розмір': i.size, 'Примітка': i.note, 'Сторінки каталогу': (i.pages || []).join(', ') }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [{ wch: 12 }, { wch: 20 }, { wch: 60 }, { wch: 12 }, { wch: 14 }, { wch: 40 }, { wch: 16 }];
+      XLSX.utils.book_append_sheet(wb, ws, f);
+    }
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = 'Каталог макетів ' + new Date().toLocaleDateString('uk-UA') + '.xlsx';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (err) { toast('Не вдалося вивантажити: ' + errText(err)); }
+  finally { b.disabled = false; }
+};
+
+/* ---------------- тема ---------------- */
+$('#themeBtn').onclick = () => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch { /* сховище недоступне */ }
+};
+
+/* ---------------- вхід ---------------- */
+$('#loginBtn').onclick = () => show('login');
+$('#loginCancel').onclick = () => show('search');
+$('#logoutBtn').onclick = async () => { await sb.auth.signOut(); toast('Ви вийшли'); };
+$('#loginF').addEventListener('submit', async e => {
+  e.preventDefault();
+  const m = $('#loginMsg'), email = $('#lEmail').value.trim();
+  m.className = 'msg'; m.textContent = 'Надсилаю…';
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  if (error) {
+    m.className = 'msg bad';
+    m.textContent = /signups? not allowed|not found|Signups/i.test(error.message) ? 'Ця пошта не має доступу до редагування.'
+      : /rate|seconds/i.test(error.message) ? 'Забагато спроб. Зачекайте кілька хвилин і спробуйте ще раз.' : 'Не вдалося: ' + error.message;
+    return;
+  }
+  m.className = 'msg ok'; m.textContent = 'Посилання надіслано. Відкрийте лист і натисніть посилання в цьому ж браузері.';
+});
+
+async function applyAuth(session) {
+  S.user = session?.user || null;
+  S.editor = false;
+  if (S.user) {
+    const { data, error } = await sb.rpc('katalog_is_editor');
+    S.editor = !error && data === true;
+  }
+  $('#who').textContent = S.user ? (S.user.email + (S.editor ? ' · редактор' : ' · лише перегляд')) : '';
+  $('#loginBtn').hidden = !!S.user; $('#logoutBtn').hidden = !S.user;
+  document.querySelectorAll('.needw').forEach(el => { el.hidden = !S.editor; });
+  if (!S.editor && (!$('#t-add').hidden || !$('#t-types').hidden)) show('search');
+  if (S.user && !$('#t-login').hidden) show('search');
+  render();
+}
+sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => applyAuth(session), 0); });
+
+/* ---------------- старт ---------------- */
+(async () => {
+  renderBillFirms(); renderBill();
+  const url = new URL(location.href);
+  if (url.searchParams.has('code') || url.hash.includes('access_token')) {
+    // повернення з листа: сесію встановить supabase-js, адресу прибираємо
+    setTimeout(() => history.replaceState(null, '', location.pathname), 1500);
+  }
+  if (url.searchParams.get('error_description')) toast('Вхід не вдався: ' + url.searchParams.get('error_description'));
+  await load();
+  const { data } = await sb.auth.getSession();
+  await applyAuth(data.session);
+})();

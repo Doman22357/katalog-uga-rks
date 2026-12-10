@@ -1,0 +1,68 @@
+// Тести логіки: node --test tests/  (дані — копія items.json у tests/items.json)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { norm, codeKeys, search, nextCode, parseBill, parseQty } from '../assets/lib.js';
+
+const raw = JSON.parse(readFileSync(new URL('./items.json', import.meta.url), 'utf8'));
+const items = raw.map(x => ({ ...x, code_n: x.codeN, note: x.note || '', size: x.size || '' }));
+
+test('norm збігається з codeN з items.json для всіх позицій', () => {
+  for (const x of raw) assert.equal(norm(x.code), x.codeN, x.id);
+});
+
+test('латиниця й транслітерація', () => {
+  assert.ok(codeKeys('el 38').includes('ЕЛ38'));
+  assert.ok(codeKeys('P34').includes('П34'));
+  assert.ok(codeKeys('TX38').includes('ТХ38'));
+  assert.equal(norm('Е01'), 'Е1');
+});
+
+test('пошук за кодом і назвою', () => {
+  assert.equal(search(items, 'el38').exact.length, 1);
+  assert.equal(search(items, 'П34').exact[0].code_n, 'П34');
+  assert.ok(search(items, 'лукосажалка').rest.length + search(items, 'лукосажалка').exact.length >= 1);
+  assert.ok(search(items, 'Кальмар', { firm: 'РКС-ПРОМ' }).rest.every(i => i.firm === 'РКС-ПРОМ'));
+});
+
+test('наступний код пропускає коди-дати', () => {
+  const max = Math.max(...items.filter(i => /^П\d{1,4}(\D|$)/.test(i.code_n)).map(i => +i.code_n.match(/^П(\d+)/)[1]));
+  assert.equal(nextCode('П', items), 'П' + (max + 1));
+  assert.ok(!nextCode('Е', items).endsWith('12092026'));
+  assert.equal(nextCode('Е', [{ code_n: 'Е12092025' }, { code_n: 'Е5' }, { code_n: 'ЕЛ90' }]), 'Е6');
+});
+
+test('кількість', () => {
+  assert.equal(parseQty(' 0,53  тис.шт  17 250,00'), 530);
+  assert.equal(parseQty(' 4 тис.шт 375,00'), 4000);
+  assert.equal(parseQty(' 120 шт 3,50'), 120);
+  assert.equal(parseQty('1 500 шт'), 1500);
+});
+
+test('зразок рахунку (покупець РКС-ПРОМ)', () => {
+  const text = [
+    '1\tЕтикетка Е 56.15\t4\tтис.шт\t375,00\t1 500,00',
+    '2\tЕтикетка ЕЛ 38\t0,53\tтис.шт\t17 250,00\t9 142,50',
+    '3 Етикетка ТХ 38 0,53 тис.шт 16 500,00 8 745,00',
+    'Етикетка ЖЖ 99 10 шт',
+  ].join('\n');
+  const r = parseBill(text, items, 'РКС-ПРОМ');
+  assert.equal(r.length, 4);
+  assert.equal(r[0].key, 'Е56.15'); assert.equal(r[0].qty, 4000); assert.equal(r[0].otherFirm, false);
+  assert.equal(r[0].hits[0].firm, 'РКС-ПРОМ');
+  assert.equal(r[1].key, 'ЕЛ38'); assert.equal(r[1].qty, 530); assert.equal(r[1].otherFirm, true);
+  assert.equal(r[2].key, 'ТХ38'); assert.equal(r[2].qty, 530); assert.equal(r[2].otherFirm, true);
+  assert.equal(r[3].hits.length, 0); assert.equal(r[3].qty, 10);
+});
+
+test('покупець ЮГА-Сервіс: ЕЛ 38 своя', () => {
+  const r = parseBill('Етикетка ЕЛ 38 0,53 тис.шт', items, 'ЮГА-Сервіс');
+  assert.equal(r[0].otherFirm, false);
+});
+
+test('код латиницею у формі перетворюється на кирилицю', async () => {
+  const { toCyr } = await import('../assets/lib.js');
+  assert.equal(toCyr('el 38'), 'ЕЛ 38');
+  assert.equal(norm(toCyr('P34')), 'П34');
+  assert.equal(norm(toCyr('Е01')), 'Е1');
+});
