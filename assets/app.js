@@ -168,7 +168,7 @@ function openItem(id) {
   if (others.length) h += `<p class="msg ${others.some(o => o.firm !== it.firm) ? 'bad' : 'warn'}">Цей код має ще: ${others.map(o => `<button class="lnk" data-open="${esc(o.id)}">${esc(o.firm + ' — ' + o.name)}</button>`).join('; ')}</p>`;
   const pics = [
     ...files.filter(isImg).map(f => ({ src: pubUrl(f.path), t: f.name })),
-    ...(it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p })),
+    ...(files.some(isImg) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }))),
   ];
   if (pics.length) h += `<div class="pics">${pics.map(p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`).join('')}</div>`;
   const pdfs = files.filter(f => !isImg(f));
@@ -587,7 +587,18 @@ $('#addF').addEventListener('submit', async e => {
       id = row.id;
     }
     const files = [...$('#fFiles').files];
-    if (files.length) { msg.textContent = 'Завантажую файли…'; await uploadFiles(id, files); }
+    if (files.length) {
+      msg.textContent = 'Завантажую файли…';
+      const old = S.editId ? (S.files.get(id) || []) : [];
+      await uploadFiles(id, files);
+      // Нові файли замінюють старі: старі прибираємо зі сховища й з бази, поворот скидаємо.
+      if (old.length) {
+        msg.textContent = 'Прибираю старі файли…';
+        const r1 = await sb.storage.from(BUCKET).remove(old.map(f => f.path)); if (r1.error) throw r1.error;
+        const r2 = await sb.from('katalog_files').delete().in('id', old.map(f => f.id)); if (r2.error) throw r2.error;
+      }
+      if (S.editId) { const r3 = await sb.from('katalog_items').update({ rot: 0 }).eq('id', id); if (r3.error) throw r3.error; }
+    }
     const wasEdit = !!S.editId;
     await load(); resetForm(); show('search');
     toast(wasEdit ? 'Зміни збережено' : 'Позицію додано');
