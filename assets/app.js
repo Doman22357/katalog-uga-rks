@@ -112,8 +112,7 @@ function card(it) {
   const src = mainImage(it), rot = it.rot || 0;
   const tags = [it.type, it.lang, it.size].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
   return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
-    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}
-      ${S.editor && src ? `<button class="btn btn-icon btn-sm rot-btn" data-rot="${esc(it.id)}" title="Повернути макет (для всіх)" aria-label="Повернути">↻</button>` : ''}</div>
+    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}</span>
@@ -137,8 +136,6 @@ function render() {
 }
 $('#more').onclick = () => { S.shown += 60; render(); };
 $('#res').addEventListener('click', e => {
-  const r = e.target.closest('[data-rot]');
-  if (r) { e.stopPropagation(); rotateItem(r.dataset.rot); return; }
   const c = e.target.closest('.item'); if (c) openItem(c.dataset.id);
 });
 $('#res').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.item'); if (c) openItem(c.dataset.id); } });
