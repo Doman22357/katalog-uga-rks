@@ -35,10 +35,49 @@ function errText(e) {
 const conflict = it => { const g = S.groups.get(it.code_n); return g && g.length > 1; };
 const conflictFirms = it => { const g = S.groups.get(it.code_n); return g && new Set(g.map(o => o.firm)).size > 1; };
 
-/** Головна картинка позиції: перша картинка-файл або перша сторінка каталогу. */
+/* ---------- Прев'ю PDF: сторінки малюються в браузері (pdf.js) і кешуються на час сеансу ---------- */
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/';
+let pdfjsP = null;
+function loadPdfjs() {
+  return pdfjsP ||= import(PDFJS + 'pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; return m; });
+}
+const isPdf = f => /pdf/i.test(f.mime || '') || /\.pdf$/i.test(f.path);
+const PDFPREV = new Map(); // шлях → { urls: [...] | null, failed }
+let rerenderT;
+function pdfPages(path) {
+  let e = PDFPREV.get(path);
+  if (!e) {
+    e = { urls: null, failed: false }; PDFPREV.set(path, e);
+    (async () => {
+      const pdfjs = await loadPdfjs();
+      const pdf = await pdfjs.getDocument({ url: pubUrl(path) }).promise;
+      const urls = [];
+      for (let i = 1; i <= Math.min(pdf.numPages, 8); i++) {
+        const page = await pdf.getPage(i), v = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: Math.min(3, 1600 / Math.max(v.width, v.height)) });
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        urls.push(URL.createObjectURL(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))));
+      }
+      e.urls = urls;
+    })().catch(err => { e.failed = true; e.urls = []; console.warn('PDF preview', path, err); })
+      .finally(() => { clearTimeout(rerenderT); rerenderT = setTimeout(afterPdfPreview, 50); });
+  }
+  return e;
+}
+function afterPdfPreview() {
+  render();
+  if (!$('#t-order').hidden) renderOrder();
+  const dlg = $('#dlg'); if (dlg.open && dlg.dataset.id) openItem(dlg.dataset.id, true);
+}
+/** Головна картинка позиції: перша картинка-файл, перша сторінка PDF або перша сторінка каталогу. */
 function mainImage(it) {
-  const f = (S.files.get(it.id) || []).find(isImg);
+  const files = S.files.get(it.id) || [];
+  const f = files.find(isImg);
   if (f) return pubUrl(f.path);
+  const pdf = files.find(isPdf);
+  if (pdf) { const e = pdfPages(pdf.path); if (e.urls?.length) return e.urls[0]; if (!e.failed) return null; }
   if (it.pages && it.pages.length) return pageImg(it.pages[0]);
   return null;
 }
@@ -154,7 +193,7 @@ async function rotateItem(id) {
 }
 
 /* ---------------- картка позиції ---------------- */
-function openItem(id) {
+function openItem(id, keepScroll) {
   const it = S.items.find(x => x.id === id); if (!it) return;
   const dlg = $('#dlg'); dlg.dataset.id = id;
   $('#dCode').textContent = it.code || 'без коду';
@@ -166,13 +205,17 @@ function openItem(id) {
     ${it.size ? `<dt>Розмір</dt><dd>${esc(it.size)}</dd>` : ''}${it.note ? `<dt>Примітка</dt><dd>${esc(it.note)}</dd>` : ''}
     ${it.pages?.length ? `<dt>Сторінки каталогу</dt><dd>${it.pages.map(esc).join(', ')}</dd>` : ''}</dl>`;
   if (others.length) h += `<p class="msg ${others.some(o => o.firm !== it.firm) ? 'bad' : 'warn'}">Цей код має ще: ${others.map(o => `<button class="lnk" data-open="${esc(o.id)}">${esc(o.firm + ' — ' + o.name)}</button>`).join('; ')}</p>`;
+  const pdfFiles = files.filter(isPdf).map(f => ({ f, e: pdfPages(f.path) }));
+  const pdfPending = pdfFiles.some(x => !x.e.urls);
   const pics = [
     ...files.filter(isImg).map(f => ({ src: pubUrl(f.path), t: f.name })),
-    ...(files.some(isImg) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }))),
+    ...pdfFiles.flatMap(({ f, e }) => (e.urls || []).map((u, i) => ({ src: u, t: (f.name || 'PDF') + (e.urls.length > 1 ? ', сторінка ' + (i + 1) : '') }))),
+    ...(files.some(f => isImg(f) || isPdf(f)) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }))),
   ];
   if (pics.length) h += `<div class="pics">${pics.map(p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`).join('')}</div>`;
   const pdfs = files.filter(f => !isImg(f));
   if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
+  if (pdfPending) h += '<p class="muted">Показую сторінки PDF…</p>';
   if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
   h += `<div class="row" style="margin-top:1rem">${ORD.has(it.id)
     ? `<span class="tag ok">✓ У замовленні</span> <label class="muted" style="font-size:.85rem">Кількість, шт <input class="input ord-qty" id="dQty" type="number" min="0" step="1" inputmode="numeric" value="${esc(ORD.get(it.id) ?? '')}"></label>`
@@ -199,7 +242,7 @@ function openItem(id) {
     };
   }
   if (!dlg.open) dlg.showModal();
-  $('#dBody').scrollTop = 0;
+  if (!keepScroll) $('#dBody').scrollTop = 0;
 }
 $('#dBody').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
@@ -414,8 +457,7 @@ async function fileToCanvas(file) {
 }
 /** PDF: повертає текст, якщо він є в PDF, інакше картинку першої сторінки. */
 async function readPdf(file) {
-  const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  const pdfjs = await loadPdfjs();
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   let text = '';
   for (let i = 1; i <= Math.min(pdf.numPages, 5); i++) {
