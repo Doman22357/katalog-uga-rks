@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, BUCKET } from './config.js';
-import { FIRMS, norm, search, nextCode, groupByCode, parseBill, linesFromPdfItems, formatQty, codeKeys, toCyr } from './lib.js';
+import { FIRMS, norm, search, nextCode, groupByCode, parseBill, linesFromPdfItems, formatQty, toCyr, cleanForOcr } from './lib.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -265,15 +265,17 @@ function renderBill() {
     return r.hits.map((h, i) => {
       const src = mainImage(h);
       const flag = r.otherFirm ? `<span class="tag bad">код ${esc(h.firm)}</span>` : (r.alsoOther && i === 0 ? '<span class="tag warn">код є й в іншої фірми</span>' : '');
-      return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : esc(formatQty(r.qty))}</td>
+      return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : (r.qty == null ? '<span class="tag warn" title="Кількість не розпізнано — перевірте рахунок">?</span>' : esc(formatQty(r.qty)))}</td>
         <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
-        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
+        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}${S.billOcr && i === 0 ? `<div class="muted" style="font-size:.75rem">«${esc(r.line)}»</div>` : ''}</td>
         <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(h.lang) : ''}</span></td></tr>`;
     }).join('');
   }).join('');
-  $('#billOut').innerHTML = `<div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Фірма, тип</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $('#billOut').innerHTML = (S.billOcr ? '<p class="msg warn">Текст розпізнано з фото — звірте коди й кількість з рахунком. Під кожною позицією показано розпізнаний рядок; помилку виправте в полі вище.</p>' : '') +
+    `<div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Фірма, тип</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 $('#billIn').addEventListener('input', renderBill);
+$('#billIn').addEventListener('paste', () => { S.billOcr = false; });
 $('#billOut').addEventListener('click', e => {
   const v = e.target.closest('[data-view]'); if (v) { openViewer(v.dataset.view, v.dataset.title, +v.dataset.r || 0); return; }
   const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
@@ -288,18 +290,49 @@ function setOcr(text, pct) {
 }
 /** Лишає тільки рядки, схожі на рядки таблиці рахунку. */
 function billLinesOnly(text) {
-  const g = S.groups;
   return text.split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(s => s && (
-    /шт/i.test(s) || parseBill(s, S.items, S.buyer).some(r => r.hits.length && codeKeys(r.code).some(k => g.has(k)))
+    /шт|тис/i.test(s) || parseBill(s, S.items, S.buyer).some(r => r.hits.length)
   )).join('\n');
 }
-async function ocrImage(source) {
+async function ocrCanvas(canvas) {
   if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const { data } = await window.Tesseract.recognize(source, 'ukr', {
-    logger: m => { if (m.status === 'recognizing text') setOcr('Розпізнаю текст…', m.progress); else setOcr('Готую розпізнавання… (' + m.status + ')', m.progress || 0); },
+  setOcr('Готую розпізнавання… (перший раз завантажується словник, до хвилини)', 0);
+  const worker = await window.Tesseract.createWorker('ukr', 1, {
+    logger: m => { if (m.status === 'recognizing text') setOcr('Розпізнаю текст…', m.progress); },
   });
-  return data.text;
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: '4', preserve_interword_spaces: '1' });
+    const { data } = await worker.recognize(canvas);
+    return data.text;
+  } finally { await worker.terminate(); }
 }
+/** Вирізає область, збільшує й робить чорно-білою без ліній таблиці. */
+function prepareForOcr(src, r) {
+  const scale = Math.max(1, Math.min(4, 2500 / r.w));
+  const c = document.createElement('canvas');
+  c.width = Math.round(r.w * scale); c.height = Math.round(r.h * scale);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+  const gray = new Uint8ClampedArray(c.width * c.height);
+  for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+  const bw = cleanForOcr(gray, c.width, c.height);
+  for (let i = 0, j = 0; j < bw.length; i += 4, j++) { d[i] = d[i + 1] = d[i + 2] = bw[j]; d[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+async function fileToCanvas(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Не вдалося відкрити картинку')); i.src = url; });
+    const k = Math.min(1, 4000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+/** PDF: повертає текст, якщо він є в PDF, інакше картинку першої сторінки. */
 async function readPdf(file) {
   const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
@@ -309,24 +342,75 @@ async function readPdf(file) {
     const page = await pdf.getPage(i);
     text += linesFromPdfItems((await page.getTextContent()).items) + '\n';
   }
-  if (text.replace(/\s/g, '').length > 30) return text; // у PDF є текст — розпізнавати не треба
+  if (text.replace(/\s/g, '').length > 30) return { text };
   const page = await pdf.getPage(1);
-  const vp = page.getViewport({ scale: 2.5 });
+  const vp = page.getViewport({ scale: 3 });
   const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
   await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-  return ocrImage(c);
+  return { canvas: c };
 }
+function putBillText(text, cropped, fromOcr = true) {
+  const lines = billLinesOnly(text);
+  $('#billIn').value = lines || text;
+  S.billOcr = fromOcr;
+  renderBill();
+  setOcr(lines ? 'Готово. Перевірте рядки й за потреби поправте текст у полі.'
+    : (cropped ? 'Рядків з кодами не знайдено — нижче весь розпізнаний текст, поправте його.'
+      : 'Рядків з кодами не знайдено. Спробуйте ще раз і виділіть рамкою лише рядки товарів.'), null);
+}
+
+// Вибір області на фото
+const CROP = { src: null, sel: null, start: null };
+function openCrop(canvas) {
+  CROP.src = canvas; CROP.sel = null;
+  const view = $('#cropCanvas');
+  const k = Math.min(1, 1600 / canvas.width);
+  view.width = Math.round(canvas.width * k); view.height = Math.round(canvas.height * k);
+  view.getContext('2d').drawImage(canvas, 0, 0, view.width, view.height);
+  $('#cropSel').hidden = true; $('#cropGo').disabled = true;
+  $('#cropDlg').showModal();
+}
+function cropPoint(e) {
+  const r = $('#cropCanvas').getBoundingClientRect();
+  return { x: Math.max(0, Math.min(r.width, e.clientX - r.left)), y: Math.max(0, Math.min(r.height, e.clientY - r.top)), W: r.width, H: r.height };
+}
+{
+  const wrap = $('#cropWrap');
+  wrap.addEventListener('pointerdown', e => { e.preventDefault(); wrap.setPointerCapture(e.pointerId); CROP.start = cropPoint(e); });
+  wrap.addEventListener('pointermove', e => {
+    if (!CROP.start) return;
+    const p = cropPoint(e), a = CROP.start;
+    const x = Math.min(a.x, p.x), y = Math.min(a.y, p.y), w = Math.abs(p.x - a.x), h = Math.abs(p.y - a.y);
+    Object.assign($('#cropSel').style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+    $('#cropSel').hidden = false;
+    CROP.sel = { x: x / p.W, y: y / p.H, w: w / p.W, h: h / p.H };
+  });
+  wrap.addEventListener('pointerup', () => { CROP.start = null; $('#cropGo').disabled = !(CROP.sel && CROP.sel.w > 0.03 && CROP.sel.h > 0.01); });
+}
+async function runCropOcr(useSel) {
+  const src = CROP.src, s = useSel && CROP.sel;
+  const r = s ? { x: s.x * src.width, y: s.y * src.height, w: s.w * src.width, h: s.h * src.height } : { x: 0, y: 0, w: src.width, h: src.height };
+  $('#cropDlg').close();
+  try { putBillText(await ocrCanvas(prepareForOcr(src, r)), !!s); }
+  catch (err) { setOcr('Не вдалося розпізнати: ' + errText(err), null); }
+}
+$('#cropGo').onclick = () => runCropOcr(true);
+$('#cropAll').onclick = () => runCropOcr(false);
+$('#cropClose').onclick = () => { $('#cropDlg').close(); setOcr('Розпізнавання скасовано.', null); };
+
 $('#billFile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
   try {
     setOcr('Читаю файл…', 0);
-    const text = file.type === 'application/pdf' ? await readPdf(file) : await ocrImage(file);
-    const lines = billLinesOnly(text);
-    $('#billIn').value = lines || text;
-    renderBill();
-    setOcr(lines ? 'Готово. Перевірте рядки й за потреби поправте текст.' : 'Рядків з кодами не знайдено — нижче весь розпізнаний текст, поправте його.', null);
-  } catch (err) { setOcr('Не вдалося розпізнати: ' + errText(err), null); }
+    if (file.type === 'application/pdf') {
+      const r = await readPdf(file);
+      if (r.text) { putBillText(r.text, true, false); return; }
+      setOcr('Виділіть рядки товарів на сторінці.', null); openCrop(r.canvas);
+    } else {
+      setOcr('Виділіть рядки товарів на фото.', null); openCrop(await fileToCanvas(file));
+    }
+  } catch (err) { setOcr('Не вдалося прочитати файл: ' + errText(err), null); }
 };
 
 /* ---------------- додати / редагувати ---------------- */

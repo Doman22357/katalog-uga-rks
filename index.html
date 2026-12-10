@@ -61,7 +61,7 @@
         <div class="row">
           <label class="btn btn-sm" for="billFile">📷 Фото або PDF рахунку</label>
           <input type="file" id="billFile" accept="image/*,application/pdf" hidden>
-          <span id="ocrMsg">Текст розпізнається прямо в браузері, потім його можна поправити.</span>
+          <span id="ocrMsg">Текст розпізнається прямо в браузері. Потрібно буде виділити рамкою рядки товарів; результат можна поправити.</span>
         </div>
         <div class="progress" id="ocrBar" hidden><i></i></div>
       </div>
@@ -156,6 +156,19 @@
     <button class="btn btn-sm" id="vClose">Закрити ✕</button>
   </div>
   <div class="vw-area" id="vArea"><img id="vImg" alt=""></div>
+</div></dialog>
+
+<dialog id="cropDlg"><div class="card dlg">
+  <div class="dlg-h"><div><h2>Виділіть рядки товарів</h2>
+    <div class="muted" style="font-size:.88rem">Проведіть пальцем або мишею рамку навколо рядків із товарами (без шапки рахунку) — так розпізнавання буде точнішим.</div></div>
+    <button class="btn btn-icon x" id="cropClose" aria-label="Закрити">✕</button></div>
+  <div class="dlg-b">
+    <div class="crop-wrap" id="cropWrap"><canvas id="cropCanvas"></canvas><div class="crop-sel" id="cropSel" hidden></div></div>
+    <div class="row" style="margin-top:.75rem">
+      <button class="btn btn-primary" id="cropGo" disabled>Розпізнати виділене</button>
+      <button class="btn" id="cropAll">Розпізнати все фото</button>
+    </div>
+  </div>
 </div></dialog>
 
 <div class="toast" id="toast" hidden></div>
