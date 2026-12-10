@@ -189,6 +189,13 @@ dialog::backdrop { background: rgb(8 15 28 / .55); }
 .pic { position: relative; border: 1px solid var(--border-soft); border-radius: .6rem; overflow: hidden; background: var(--panel-2); cursor: zoom-in; padding: 0; }
 .pic .ph { border: 0; }
 .pic img.full { display: block; width: 100%; height: auto; transform: rotate(var(--rot, 0deg)); }
+.pics + .pics, .pics + .pdf-h { margin-top: .75rem; }
+.pdf-h { margin: .75rem 0 .4rem; font-size: .85rem; }
+.pdf-pages { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.pdf-pg { margin: 0; }
+.pdf-pg .pic { width: 100%; }
+.pdf-pg figcaption { text-align: center; font-size: .8rem; color: var(--muted); margin-top: .3rem; }
+.pg-badge { position: absolute; left: .45rem; bottom: .45rem; z-index: 1; font-size: .72rem; font-weight: 600; padding: .15rem .5rem; border-radius: 999px; background: rgb(28 31 36 / .78); color: #fff; }
 .files { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .35rem; }
 .files li { display: flex; align-items: center; gap: .5rem; font-size: .88rem; }
 
