@@ -54,21 +54,22 @@
   <section id="t-bill" hidden>
     <div class="card surface">
       <h2>Розшифровка рахунку</h2>
-      <p class="muted" style="margin-top:0">Виберіть фірму-покупця й вставте рядки з рахунку або накладної. Код може бути з пробілом («ЕЛ 38», «Е 56.15»), кількість у «тис.шт» перераховується в штуки.</p>
+      <p class="muted" style="margin-top:0">Виберіть фірму-покупця й сфотографуйте рахунок — нижче з’являться макети з кількістю в штуках.</p>
       <div class="label">Покупець (на кого рахунок)</div>
       <div class="bill-firm" id="billFirm"></div>
-      <div class="field">
-        <label class="label" for="billIn">Рядки рахунку</label>
-        <textarea class="input" id="billIn" placeholder="1  Етикетка Е 56.15   4  тис.шт  375,00  1 500,00&#10;2  Етикетка ЕЛ 38   0,53  тис.шт  17 250,00  9 142,50"></textarea>
-      </div>
       <div class="drop">
         <div class="row">
-          <label class="btn btn-sm" for="billFile">📷 Фото або PDF рахунку</label>
+          <label class="btn btn-primary" for="billFile">📷 Фото або PDF рахунку</label>
           <input type="file" id="billFile" accept="image/*,application/pdf" hidden>
-          <span id="ocrMsg">Текст розпізнається прямо в браузері. Потрібно буде виділити рамкою рядки товарів; результат можна поправити.</span>
+          <span id="ocrMsg">Розпізнається прямо в браузері, за кілька секунд.</span>
         </div>
         <div class="progress" id="ocrBar" hidden><i></i></div>
       </div>
+      <details class="bill-text" id="billText">
+        <summary>Ввести або поправити рядки рахунку вручну</summary>
+        <textarea class="input" id="billIn" aria-label="Рядки рахунку" placeholder="1  Етикетка Е 56.15   4  тис.шт  375,00  1 500,00&#10;2  Етикетка ЕЛ 38   0,53  тис.шт  17 250,00  9 142,50"></textarea>
+        <p class="muted" style="margin:.3rem 0 0;font-size:.8rem">Код може бути з пробілом («ЕЛ 38», «Е 56.15»), «тис.шт» перераховується в штуки.</p>
+      </details>
       <div class="bill-out" id="billOut"></div>
     </div>
   </section>
