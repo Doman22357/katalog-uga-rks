@@ -194,6 +194,8 @@ dialog::backdrop { background: rgb(8 15 28 / .55); }
 .dlg-h h2 { margin: 0; }
 .dlg-h .x { margin-left: auto; }
 .dlg-b { padding: 1rem 1.1rem; overflow: auto; }
+.d-acts { gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-soft); }
+.d-sep { flex: 1; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0 0 1rem; font-size: .9rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }

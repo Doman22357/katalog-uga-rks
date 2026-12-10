@@ -240,13 +240,14 @@ function openItem(id, keepScroll) {
   if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
   if (pdfPending) h += '<p class="muted">Показую сторінки PDF…</p>';
   if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
-  h += `<div class="row" style="margin-top:1rem">${ORD.has(it.id)
+  // Дії — вгорі вікна, щоб не гортати вниз
+  const acts = `<div class="row d-acts">${ORD.has(it.id)
     ? `<span class="tag ok">✓ У замовленні</span> <label class="muted" style="font-size:.85rem">Кількість, шт <input class="input ord-qty" id="dQty" type="number" min="0" step="1" inputmode="numeric" value="${esc(ORD.get(it.id) ?? '')}"></label>`
-    : '<button class="btn" id="dOrd">＋ До замовлення</button>'}</div>`;
-  if (S.editor) h += `<div class="row" style="margin-top:1rem">
+    : '<button class="btn" id="dOrd">＋ До замовлення</button>'}${S.editor ? `<span class="d-sep"></span>
       <button class="btn btn-primary" id="dEdit">Редагувати</button>
       ${pics.length || pdfFiles.some(x => x.e.urls?.length) ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
-      <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span></div>`;
+      <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span>` : ''}</div>`;
+  h = acts + h;
   $('#dBody').innerHTML = h;
   if ($('#dOrd')) $('#dOrd').onclick = () => { addToOrder(it.id); openItem(it.id); $('#dQty').focus(); };
   if ($('#dQty')) { $('#dQty').oninput = e => setQty(it.id, e.target.value); $('#dQty').onchange = () => render(); }
