@@ -157,9 +157,13 @@ function pdfPageCount(it) {
   return PDFPREV.get(pdf.path)?.urls?.length || 0;
 }
 const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сторінки' : 'сторінок';
+/** Мова — кольорова плашка: у кожної мови свій колір. */
+const LANG_CLS = { 'укр': 'l-uk', 'рос': 'l-ru', 'рум': 'l-ro', 'бол/рум/молд': 'l-bg', 'англ': 'l-en', 'молд': 'l-md', 'бол': 'l-bl' };
+const langCls = l => LANG_CLS[String(l || '').trim().toLowerCase()] || 'l-x';
+const langTag = l => l ? `<span class="tag lang ${langCls(l)}">${esc(l)}</span>` : '';
 function card(it) {
   const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
-  const tags = [it.type, it.lang, it.size].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+  const tags = [it.type].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('') + langTag(it.lang) + (it.size ? `<span class="tag">${esc(it.size)}</span>` : '');
   return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
     <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
@@ -209,7 +213,7 @@ function openItem(id, keepScroll) {
   const others = (S.groups.get(it.code_n) || []).filter(o => o.id !== it.id);
   const files = S.files.get(it.id) || [];
   let h = `<dl class="kv"><dt>Фірма</dt><dd><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></dd>
-    <dt>Тип</dt><dd>${esc(it.type)}</dd>${it.lang ? `<dt>Мова</dt><dd>${esc(it.lang)}</dd>` : ''}
+    <dt>Тип</dt><dd>${esc(it.type)}</dd>${it.lang ? `<dt>Мова</dt><dd>${langTag(it.lang)}</dd>` : ''}
     ${it.size ? `<dt>Розмір</dt><dd>${esc(it.size)}</dd>` : ''}${it.note ? `<dt>Примітка</dt><dd>${esc(it.note)}</dd>` : ''}
     ${it.pages?.length ? `<dt>Сторінки каталогу</dt><dd>${it.pages.map(esc).join(', ')}</dd>` : ''}</dl>`;
   if (others.length) h += `<p class="msg ${others.some(o => o.firm !== it.firm) ? 'bad' : 'warn'}">Цей код має ще: ${others.map(o => `<button class="lnk" data-open="${esc(o.id)}">${esc(o.firm + ' — ' + o.name)}</button>`).join('; ')}</p>`;
@@ -735,7 +739,7 @@ function renderOrder() {
       <td><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
       <td class="hm">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : ''}</td>
       <td><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}</button></td>
-      <td class="muted hm">${esc(it.type)}${it.lang ? ', ' + esc(it.lang) : ''}</td>
+      <td class="muted hm">${esc(it.type)} ${langTag(it.lang)}</td>
       <td><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
   }</tbody></table></div>`).join('');
 }
