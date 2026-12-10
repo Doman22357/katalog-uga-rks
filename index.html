@@ -29,6 +29,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab" role="tab" data-t="search" aria-selected="true">Пошук</button>
     <button class="tab" role="tab" data-t="bill">Розшифровка рахунку</button>
+    <button class="tab" role="tab" data-t="order">Замовлення <span class="cnt ord" id="ordN"></span></button>
     <button class="tab needw" role="tab" data-t="add" hidden>Додати позицію</button>
     <button class="tab" role="tab" data-t="dup">Повтори кодів <span class="cnt" id="dupN"></span></button>
     <button class="tab needw" role="tab" data-t="types" hidden>Типи документів</button>
@@ -110,6 +111,21 @@
   </section>
 
   <!-- Повтори -->
+  <!-- Замовлення -->
+  <section id="t-order" hidden>
+    <div class="card surface">
+      <h2>Замовлення в друкарню</h2>
+      <p class="muted" style="margin-top:0">Додавайте позиції кнопкою <b>+</b> на картці або в картці позиції й вкажіть кількість. Список зберігається в цьому браузері, доки ви його не очистите.</p>
+      <div id="ordOut"></div>
+      <div class="row ord-actions" id="ordActions" hidden>
+        <button class="btn btn-primary" id="ordCopy">📋 Копіювати для друкарні</button>
+        <button class="btn" id="ordXlsx">⬇ Excel</button>
+        <button class="btn" id="ordClear">Очистити</button>
+        <span class="msg" id="ordMsg"></span>
+      </div>
+    </div>
+  </section>
+
   <section id="t-dup" hidden>
     <div class="card surface">
       <h2>Повтори кодів</h2>
