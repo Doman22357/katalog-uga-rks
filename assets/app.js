@@ -52,7 +52,7 @@ function pdfPages(path) {
       const pdfjs = await loadPdfjs();
       const pdf = await pdfjs.getDocument({ url: pubUrl(path) }).promise;
       const urls = [];
-      for (let i = 1; i <= Math.min(pdf.numPages, 8); i++) {
+      for (let i = 1; i <= Math.min(pdf.numPages, 40); i++) {
         const page = await pdf.getPage(i), v = page.getViewport({ scale: 1 });
         const vp = page.getViewport({ scale: Math.min(3, 1600 / Math.max(v.width, v.height)) });
         const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
@@ -149,11 +149,19 @@ $('#ff').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { S.fir
 $('#tf').onclick = e => { const b = e.target.closest('[data-ty]'); if (b) { S.type = b.dataset.ty; S.shown = 60; renderFilters(); render(); } };
 $('#q').addEventListener('input', () => { S.shown = 60; if ($('#t-search').hidden) show('search'); render(); });
 
+/** Скільки сторінок у PDF, з якого взято головну картинку (0 — якщо картинка не з PDF). */
+function pdfPageCount(it) {
+  const files = S.files.get(it.id) || [];
+  if (files.some(isImg)) return 0;
+  const pdf = files.find(isPdf); if (!pdf) return 0;
+  return PDFPREV.get(pdf.path)?.urls?.length || 0;
+}
+const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сторінки' : 'сторінок';
 function card(it) {
-  const src = mainImage(it), rot = it.rot || 0;
+  const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
   const tags = [it.type, it.lang, it.size].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
   return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
-    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${ordCtl(it)}</div>
+    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}</span>
@@ -209,10 +217,16 @@ function openItem(id, keepScroll) {
   const pdfPending = pdfFiles.some(x => !x.e.urls);
   const pics = [
     ...files.filter(isImg).map(f => ({ src: pubUrl(f.path), t: f.name })),
-    ...pdfFiles.flatMap(({ f, e }) => (e.urls || []).map((u, i) => ({ src: u, t: (f.name || 'PDF') + (e.urls.length > 1 ? ', сторінка ' + (i + 1) : '') }))),
     ...(files.some(f => isImg(f) || isPdf(f)) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }))),
   ];
   if (pics.length) h += `<div class="pics">${pics.map(p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`).join('')}</div>`;
+  for (const { f, e } of pdfFiles) {
+    const u = e.urls || []; if (!u.length) continue;
+    h += `${u.length > 1 ? `<p class="muted pdf-h">${esc(f.name || 'PDF')}: ${u.length} ${pagesWord(u.length)}</p>` : ''}<div class="pics${u.length > 1 ? ' pdf-pages' : ''}">${u.map((src, i) => {
+      const t = (f.name || 'PDF') + (u.length > 1 ? `, сторінка ${i + 1} з ${u.length}` : '');
+      return `<figure class="pdf-pg"><button class="pic" data-view="${esc(src)}" data-title="${esc((it.code || '') + ' — ' + t)}">${bigImgHtml(src, it.rot || 0, t)}</button>${u.length > 1 ? `<figcaption>Сторінка ${i + 1} з ${u.length}</figcaption>` : ''}</figure>`;
+    }).join('')}</div>`;
+  }
   const pdfs = files.filter(f => !isImg(f));
   if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
   if (pdfPending) h += '<p class="muted">Показую сторінки PDF…</p>';
@@ -222,7 +236,7 @@ function openItem(id, keepScroll) {
     : '<button class="btn" id="dOrd">＋ До замовлення</button>'}</div>`;
   if (S.editor) h += `<div class="row" style="margin-top:1rem">
       <button class="btn btn-primary" id="dEdit">Редагувати</button>
-      ${pics.length ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
+      ${pics.length || pdfFiles.some(x => x.e.urls?.length) ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
       <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span></div>`;
   $('#dBody').innerHTML = h;
   if ($('#dOrd')) $('#dOrd').onclick = () => { addToOrder(it.id); openItem(it.id); $('#dQty').focus(); };
