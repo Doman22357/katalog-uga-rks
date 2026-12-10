@@ -116,7 +116,8 @@ function card(it) {
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}</span>
-      <span class="tags">${tags}${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
+      <span class="tags">${tags}</span>
+      <span class="tags flags">${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
       <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
     </div></div>`;
 }
