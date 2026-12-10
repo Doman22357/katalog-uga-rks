@@ -66,3 +66,46 @@ test('код латиницею у формі перетворюється на 
   assert.equal(norm(toCyr('P34')), 'П34');
   assert.equal(norm(toCyr('Е01')), 'Е1');
 });
+
+test('розбір тексту з розпізнавання фото (типові помилки)', async () => {
+  const { parseBill, parseQty } = await import('../assets/lib.js');
+  const ocr = [
+    '1 Етикетка Е 56 15 | об б4тисиця |! 37500 й 1 500.09',
+    '2 | "Етикетки ЕЛЗ8 | і  053тисшт  Ї 1725000: 914250',
+    '3 (Етикетка ТХ 38 | й и Й .  053тисил | 16 500.00. М 8 745.00.',
+  ].join('\n');
+  const r = parseBill(ocr, items, 'РКС-ПРОМ');
+  assert.deepEqual(r.map(x => x.key), ['Е56.15', 'ЕЛ38', 'ТХ38']);
+  assert.deepEqual(r.map(x => x.qty), [4000, 530, 530]);
+  assert.equal(parseQty(' 0,53 тис.шт 17 250,00'), 530);
+  assert.equal(parseQty(' 120 шт 3,50'), 120);
+});
+
+test('«Е 56 15 шт» лишається кодом Е56 з кількістю 15', async () => {
+  const { parseBill } = await import('../assets/lib.js');
+  const r = parseBill('Наклейка Е 56 15 шт', items, 'РКС-ПРОМ')[0];
+  assert.equal(r.key, 'Е56'); assert.equal(r.qty, 15);
+});
+
+test('ще кілька помилок розпізнавання', async () => {
+  const { parseBill } = await import('../assets/lib.js');
+  const r = parseBill([
+    '2 |Єтикетка ЕЛ 38 І ; 0,53|гисшт | 1725000| 9 142,50',
+    'Етикетка ЕЛ ЗВ ДН р рани "б о53тисил | 1725000',
+    'Етикетка Є 56.15 і І 4фргисило І 375,00| 1 500,00',
+  ].join('\n'), items, 'РКС-ПРОМ');
+  assert.deepEqual(r.map(x => x.key), ['ЕЛ38', 'ЕЛ38', 'Е56.15']);
+  assert.deepEqual(r.map(x => x.qty), [530, 530, 4000]);
+});
+
+test('усе, що імпортує app.js, є в lib.js', async () => {
+  const lib = await import('../assets/lib.js');
+  const src = readFileSync(new URL('../assets/app.js', import.meta.url), 'utf8');
+  const names = src.match(/import \{([^}]+)\} from '\.\/lib\.js'/)[1].split(',').map(s => s.trim()).filter(Boolean);
+  for (const n of names) assert.ok(n in lib, 'немає експорту ' + n);
+});
+
+test('кількість не вгадується з ціни, якщо біля «тис» немає числа', async () => {
+  const { parseQty } = await import('../assets/lib.js');
+  assert.equal(parseQty(' а| тис 7975,00| 1 500,00'), null);
+});

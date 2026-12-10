@@ -212,6 +212,11 @@ dialog::backdrop { background: rgb(8 15 28 / .55); }
 .vw-area.drag { cursor: grabbing; }
 .vw-area img { max-width: none; user-select: none; -webkit-user-drag: none; transform-origin: center; }
 
+/* ---------- Вибір області на фото ---------- */
+.crop-wrap { position: relative; display: inline-block; overflow: hidden; max-width: 100%; touch-action: none; cursor: crosshair; user-select: none; line-height: 0; }
+.crop-wrap canvas { max-width: 100%; height: auto; display: block; border-radius: .5rem; border: 1px solid var(--border); }
+.crop-sel { position: absolute; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); border-radius: .25rem; pointer-events: none; box-shadow: 0 0 0 9999px rgb(8 15 28 / .35); }
+
 /* ---------- Вхід / рахунок ---------- */
 .login { max-width: 420px; }
 .bill-firm { display: flex; gap: .35rem; margin-bottom: .75rem; flex-wrap: wrap; }

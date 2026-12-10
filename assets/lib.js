@@ -75,11 +75,50 @@ const CODE_RE = new RegExp(`(?<![${L}\\d])[${L}]{1,3}[ \\u00a0]?\\d+[а-яa-z]?(
 const NUM_CODE_RE = /(?<![\d.,])\d{4,}(?:\.\d+)?(?![\d,])/g;
 const QTY_RE = /(?<![\d.,])(\d{1,3}(?:[  ]\d{3})+|\d+)(?:[.,](\d+))?(?![\d])(\s*(?:тис|тыс))?/i;
 
-/** Кількість у штуках з рядка (без коду): перше число; «тис» → ×1000. */
+// «Пухкий» код для тексту з розпізнавання: цифри можуть бути прочитані як З/О, крапка — як пробіл.
+const LOOSE_RE = new RegExp(`(?<![${L}\\d])[${L}]{1,3}[ \\u00a0]?[\\dЗзОоВ]{1,4}(?:[ .,·][\\dЗзОоВ]{1,3})?(?![\\d])`, 'g');
+const QTY_UNIT_RE = /(?<![\d.,])(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[.,](\d+))?\s*\|?\s*[^\d\s|]{0,2}?(тис|тыс|[грї]?ис|шт)/i;
+
+/** Варіанти коду з типовими помилками розпізнавання: Є→Е, З→3, О→0, В→8, «56 15» → 56.15. */
+export function looseVariants(m) {
+  const lm = m.match(/^([^\s\d]+?)([ \u00a0]?)([\dЗзОоВ].*)$/);
+  let fixed = m;
+  if (lm) {
+    const letters = lm[1].replace(/[Єє]/g, 'Е');
+    const digits = lm[3].replace(/[Зз]/g, '3').replace(/[Оо]/g, '0').replace(/В/g, '8');
+    fixed = letters + lm[2] + digits;
+  }
+  const out = [fixed];
+  // літери, що «з'їли» цифру: ЕЛЗ8 → ЕЛ38
+  const glued = fixed.match(/^([^\s\d]*?)([ЗзОо])(\d.*)$/);
+  if (glued) out.push(glued[1] + glued[2].replace(/[Зз]/, '3').replace(/[Оо]/, '0') + glued[3]);
+  const two = fixed.match(/^(.*?\d+)[ .,·](\d+)$/);
+  if (two) out.unshift(two[1] + '.' + two[2]), out.push(two[1]);
+  return out;
+}
+
+function numValue(int, frac) {
+  int = int.replace(/[ \u00a0]/g, '');
+  // «053» з розпізнавання = 0,53 (кома загубилась)
+  if (!frac && int.length > 1 && int[0] === '0') return parseFloat('0.' + int.slice(1));
+  return parseFloat(int + (frac ? '.' + frac : ''));
+}
+
+/** Кількість у штуках з рядка (без коду): число перед «тис»/«шт», інакше перше число; «тис» → ×1000. */
 export function parseQty(rest) {
-  const m = String(rest).match(QTY_RE);
+  // «о53» з розпізнавання: літера О на місці нуля
+  rest = String(rest).replace(/(?<![A-Za-zА-ЯІЇЄҐа-яіїєґ\d])[оО](?=\d)/g, '0');
+  const u = rest.match(QTY_UNIT_RE);
+  if (u) {
+    let v = numValue(u[1], u[2]);
+    if (/ис|ыс/i.test(u[3])) v *= 1000;
+    return Math.round(v * 1000) / 1000;
+  }
+  // одиниця є, а числа біля неї немає (розпізналось погано) — краще «невідомо», ніж ціна замість кількості
+  if (/тис|тыс|шт/i.test(rest)) return null;
+  const m = rest.match(QTY_RE);
   if (!m) return null;
-  let v = parseFloat(m[1].replace(/[  ]/g, '') + (m[2] ? '.' + m[2] : ''));
+  let v = numValue(m[1], m[2]);
   if (m[3]) v *= 1000;
   return Math.round(v * 1000) / 1000;
 }
@@ -96,12 +135,27 @@ export function parseBill(text, items, buyer) {
     if (!t) continue;
     t = t.replace(/^\d{1,3}[.)]?\s+(?=\D)/, ''); // номер рядка «1 », «2.» перед назвою
     let code = null, key = null;
-    for (const m of t.match(CODE_RE) || []) {
+    for (const mm of t.matchAll(CODE_RE)) {
+      const m = mm[0];
       const k = codeKeys(m).find(x => g.has(x));
-      if (k) { code = m; key = k; break; }
+      if (!k) continue;
+      code = m; key = k;
+      // «Е 56 15» з розпізнавання: крапка загубилась. Якщо є код Е56.15, а «15» — не кількість (без шт/тис), беремо його.
+      const after = t.slice(mm.index + m.length).match(/^[ .,·](\d{1,3})(?!\d)(?![.,]?\d)(?!\s*(?:тис|тыс|шт))/i);
+      if (after && !/\.\d+$/.test(m)) {
+        const k2 = codeKeys(m + '.' + after[1]).find(x => g.has(x));
+        if (k2) { code = m + after[0]; key = k2; }
+      }
+      break;
     }
     if (!code) {
       for (const m of t.match(NUM_CODE_RE) || []) { if (g.has(norm(m))) { code = m; key = norm(m); break; } }
+    }
+    if (!code) {
+      for (const m of t.match(LOOSE_RE) || []) {
+        const k = looseVariants(m).flatMap(codeKeys).find(x => g.has(x));
+        if (k) { code = m; key = k; break; }
+      }
     }
     if (!code) { const m = (t.match(CODE_RE) || [])[0]; if (m) { code = m; key = norm(m); } }
     const rest = code ? t.replace(code, ' ') : t;
@@ -118,6 +172,39 @@ export function parseBill(text, items, buyer) {
   return rows;
 }
 
+/**
+ * Підготовка фото до розпізнавання: контраст (з відсіканням 1% крайніх значень) і без довгих ліній таблиці.
+ * gray — яскравість пікселів 0..255 (довжина w*h). Повертає новий масив яскравості.
+ */
+export function cleanForOcr(gray, w, h) {
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const cut = gray.length * 0.01; let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > cut) { lo = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > cut) { hi = i; break; } }
+  const span = Math.max(1, hi - lo);
+  const out = new Uint8ClampedArray(gray.length);
+  for (let i = 0; i < gray.length; i++) out[i] = (gray[i] - lo) * 255 / span;
+  const T = 140, minH = Math.max(40, Math.floor(w / 6)), minV = Math.max(30, Math.floor(h / 3));
+  const erase = new Uint8Array(gray.length);
+  for (let y = 0; y < h; y++) {
+    let x = 0;
+    while (x < w) {
+      if (out[y * w + x] < T) { const x0 = x; while (x < w && out[y * w + x] < T) x++; if (x - x0 >= minH) for (let k = x0; k < x; k++) erase[y * w + k] = 1; }
+      else x++;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let y = 0;
+    while (y < h) {
+      if (out[y * w + x] < T) { const y0 = y; while (y < h && out[y * w + x] < T) y++; if (y - y0 >= minV) for (let k = y0; k < y; k++) erase[k * w + x] = 1; }
+      else y++;
+    }
+  }
+  for (let i = 0; i < out.length; i++) if (erase[i]) out[i] = 255;
+  return out;
+}
 /** Рядки з тексту PDF: групує шматки тексту за висотою. */
 export function linesFromPdfItems(items) {
   const rows = [];
