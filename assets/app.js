@@ -114,13 +114,13 @@ function card(it) {
   const src = mainImage(it), rot = it.rot || 0;
   const tags = [it.type, it.lang, it.size].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
   return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
-    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}</div>
+    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}</span>
       <span class="tags">${tags}</span>
       <span class="tags flags">${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
-      <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span>${ordCtl(it)}</div>
+      <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
     </div></div>`;
 }
 function render() {
@@ -636,8 +636,8 @@ function saveOrder() {
   $('#ordN').textContent = ORD.size ? `(${ORD.size})` : '';
 }
 function ordCtl(it) {
-  if (!ORD.has(it.id)) return `<span class="ord-ctl"><button class="btn btn-icon btn-sm ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення">+</button></span>`;
-  return `<span class="ord-ctl in" title="У замовленні"><span class="ord-ok" aria-hidden="true">✓</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></span>`;
+  if (!ORD.has(it.id)) return `<div class="ord-ctl"><button class="ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення">+</button></div>`;
+  return `<div class="ord-ctl in"><span class="ord-ok">✓ Додано до замовлення</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="кількість, шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></div>`;
 }
 function addToOrder(id, focus) {
   if (!ORD.has(id)) { ORD.set(id, ''); saveOrder(); }
@@ -679,9 +679,9 @@ $('#ordOut').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
 });
 function orderText() {
-  const date = new Date().toLocaleDateString('uk-UA');
-  return orderRows().map(g => `Замовлення ${g.firm} від ${date}\n` + g.rows.map(({ it, qty }, k) =>
-    `${k + 1}. ${it.code} — ${it.type} «${it.name}»${it.lang ? ', ' + it.lang : ''} — ${qty === '' ? '? шт' : formatQty(qty) + ' шт'}`).join('\n')).join('\n\n');
+  const groups = orderRows(), both = groups.length > 1;
+  return groups.map(g => (both ? g.firm + '\n' : '') + g.rows.map(({ it, qty }) =>
+    `${it.code} — ${qty === '' ? '?' : formatQty(qty)} шт`).join('\n')).join('\n\n');
 }
 function missingQty() { return orderRows().reduce((n, g) => n + g.rows.filter(r => r.qty === '' || r.qty === 0).length, 0); }
 $('#ordCopy').onclick = async () => {
@@ -694,28 +694,11 @@ $('#ordCopy').onclick = async () => {
   m.className = 'msg ' + (miss ? 'warn' : 'ok');
   m.textContent = 'Скопійовано — вставте в лист чи месенджер друкарні.' + (miss ? ` Без кількості: ${miss}.` : '');
 };
-$('#ordXlsx').onclick = async () => {
-  try {
-    const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
-    const wb = XLSX.utils.book_new();
-    for (const g of orderRows()) {
-      const ws = XLSX.utils.json_to_sheet(g.rows.map(({ it, qty }, k) => ({ '№': k + 1, 'Код': it.code, 'Тип': it.type, 'Назва': it.name, 'Мова': it.lang, 'Розмір': it.size, 'Кількість, шт': qty === '' ? null : qty })));
-      ws['!cols'] = [{ wch: 4 }, { wch: 10 }, { wch: 18 }, { wch: 55 }, { wch: 8 }, { wch: 12 }, { wch: 14 }];
-      XLSX.utils.book_append_sheet(wb, ws, g.firm);
-    }
-    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = 'Замовлення ' + new Date().toLocaleDateString('uk-UA') + '.xlsx';
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  } catch (err) { toast('Не вдалося вивантажити: ' + errText(err)); }
-};
-$('#ordClear').onclick = e => {
-  const b = e.currentTarget;
-  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.className = 'btn btn-danger'; b.textContent = 'Точно очистити?'; return; }
-  b.dataset.sure = ''; b.className = 'btn'; b.textContent = 'Очистити';
-  ORD.clear(); renderOrder(); render();
+let ordUndo = null;
+$('#ordClear').onclick = () => {
+  ordUndo = [...ORD]; ORD.clear(); renderOrder(); render();
+  $('#ordOut').innerHTML = '<p class="muted">Замовлення очищено. <button class="lnk" id="ordUndo">Повернути</button></p>';
+  $('#ordUndo').onclick = () => { for (const [id, q] of ordUndo || []) ORD.set(id, q); ordUndo = null; renderOrder(); render(); };
 };
 
 /* ---------------- Excel ---------------- */
