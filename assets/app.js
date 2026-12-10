@@ -107,6 +107,7 @@ async function load() {
       fetchAll('katalog_types', 'sort'), fetchAll('katalog_items', 'id'), fetchAll('katalog_files', 'created_at'),
     ]);
     S.types = types; S.items = items;
+    S.hasTr = items.some(i => 'name_uk' in i); updTrField();
     S.files = new Map();
     for (const f of files) { if (!S.files.has(f.item_id)) S.files.set(f.item_id, []); S.files.get(f.item_id).push(f); }
     S.groups = groupByCode(items);
@@ -161,6 +162,8 @@ const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n %
 const LANG_CLS = { 'укр': 'l-uk', 'рос': 'l-ru', 'рум': 'l-ro', 'бол/рум/молд': 'l-bg', 'англ': 'l-en', 'молд': 'l-md', 'бол': 'l-bl' };
 const langCls = l => LANG_CLS[String(l || '').trim().toLowerCase()] || 'l-x';
 const langTag = l => l ? `<span class="tag lang ${langCls(l)}">${esc(l)}</span>` : '';
+/** Назва + переклад українською з нового рядка (для іноземних мов). */
+const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
 function card(it) {
   const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
   const tags = [it.type].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('') + langTag(it.lang) + (it.size ? `<span class="tag">${esc(it.size)}</span>` : '');
@@ -168,7 +171,7 @@ function card(it) {
     <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
-      <span class="name">${esc(it.name)}</span>
+      <span class="name">${esc(it.name)}${trHtml(it)}</span>
       <span class="tags">${tags}</span>
       <span class="tags flags">${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
       <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
@@ -209,7 +212,7 @@ function openItem(id, keepScroll) {
   const it = S.items.find(x => x.id === id); if (!it) return;
   const dlg = $('#dlg'); dlg.dataset.id = id;
   $('#dCode').textContent = it.code || 'без коду';
-  $('#dName').textContent = it.name;
+  $('#dName').innerHTML = esc(it.name) + trHtml(it);
   const others = (S.groups.get(it.code_n) || []).filter(o => o.id !== it.id);
   const files = S.files.get(it.id) || [];
   let h = `<dl class="kv"><dt>Фірма</dt><dd><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></dd>
@@ -334,7 +337,7 @@ function renderBill() {
       const flag = r.otherFirm ? `<span class="tag bad">код ${esc(h.firm)}</span>` : (r.alsoOther && i === 0 ? '<span class="tag warn">код є й в іншої фірми</span>' : '');
       return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : (r.qty == null ? '<span class="tag warn" title="Кількість не розпізнано — перевірте рахунок">?</span>' : esc(formatQty(r.qty)))}</td>
         <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
-        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
+        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}${trHtml(h)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
         <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(h.lang) : ''}</span></td></tr>`;
     }).join('');
   }).join('');
@@ -599,21 +602,26 @@ $('#fOldFiles').addEventListener('click', async e => {
   renderOldFiles(); render();
 });
 
+function updTrField() {
+  const l = $('#fLang').value.trim().toLowerCase();
+  $('#fTrWrap').hidden = !S.hasTr || l === '' || l === 'укр';
+}
+$('#fLang').addEventListener('input', updTrField);
 function resetForm() {
   S.editId = null; $('#addF').reset();
   $('#formTitle').textContent = 'Нова позиція'; $('#cancelEdit').hidden = true; $('#saveBtn').textContent = 'Зберегти позицію';
-  $('#saveMsg').textContent = ''; renderOldFiles(); suggest();
+  $('#saveMsg').textContent = ''; renderOldFiles(); suggest(); updTrField();
 }
 function startEdit(it) {
   S.editId = it.id;
   if (!S.types.some(t => t.name === it.type)) S.types.push({ name: it.type, prefix: '' });
   renderFilters();
   $('#fFirm').value = it.firm; $('#fType').value = it.type; $('#fLang').value = it.lang || '';
-  $('#fName').value = it.name; $('#fCode').value = it.code; $('#fSize').value = it.size || '';
+  $('#fName').value = it.name; $('#fTr').value = it.name_uk || ''; $('#fCode').value = it.code; $('#fSize').value = it.size || '';
   $('#fNote').value = it.note || ''; $('#fPages').value = (it.pages || []).join(', '); $('#fFiles').value = '';
   $('#formTitle').textContent = 'Редагування: ' + (it.code || it.name);
   $('#cancelEdit').hidden = false; $('#saveBtn').textContent = 'Зберегти зміни'; $('#saveMsg').textContent = '';
-  renderOldFiles(); checkCode(); show('add'); window.scrollTo(0, 0);
+  renderOldFiles(); checkCode(); updTrField(); show('add'); window.scrollTo(0, 0);
 }
 $('#cancelEdit').onclick = () => { resetForm(); show('search'); };
 
@@ -632,7 +640,7 @@ $('#addF').addEventListener('submit', async e => {
   const msg = $('#saveMsg'); msg.className = 'msg';
   const data = {
     firm: $('#fFirm').value, type: $('#fType').value, lang: $('#fLang').value.trim(),
-    name: $('#fName').value.trim(), code: toCyr($('#fCode').value).trim(), size: $('#fSize').value.trim(), note: $('#fNote').value.trim(),
+    name: $('#fName').value.trim(), ...(S.hasTr ? { name_uk: $('#fTr').value.trim() } : {}), code: toCyr($('#fCode').value).trim(), size: $('#fSize').value.trim(), note: $('#fNote').value.trim(),
     pages: [...new Set(($('#fPages').value.match(/\d+/g) || []).map(Number))],
   };
   if (!data.firm || !data.type || !data.name || !data.code) { msg.className = 'msg bad'; msg.textContent = 'Заповніть фірму, тип, назву й код.'; return; }
@@ -738,7 +746,7 @@ function renderOrder() {
       <td>${k + 1}</td><td><b>${esc(it.code)}</b></td>
       <td><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
       <td class="hm">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : ''}</td>
-      <td><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}</button></td>
+      <td><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}${trHtml(it)}</button></td>
       <td class="muted hm">${esc(it.type)} ${langTag(it.lang)}</td>
       <td><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
   }</tbody></table></div>`).join('');
