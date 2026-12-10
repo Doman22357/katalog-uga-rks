@@ -1,10 +1,10 @@
 /* Каталог макетів — оформлення в стилі AutoRitm (кольори й елементи з autoritm/src/index.css). */
 :root {
-  --app-bg: #eef2f6;
-  --panel: #ffffff;
-  --panel-2: #f6f8fb;
-  --border: #dce3ea;
-  --border-soft: #edf1f5;
+  --app-bg: #e1e7ee;
+  --panel: #f9fafc;
+  --panel-2: #eef2f6;
+  --border: #cfd8e2;
+  --border-soft: #e2e8ee;
   --text: #162231;
   --muted: #6b7a8f;
   --accent: #2563eb;
@@ -14,8 +14,8 @@
   --on-accent: #ffffff;
   --th-bg: #dce8f8;
   --th-text: #0f2747;
-  --zebra: #f4f7fc;
-  --hover: #e6effb;
+  --zebra: #f0f4f9;
+  --hover: #e2ebf8;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 .375rem 1.25rem rgba(16, 24, 40, .06);
   --radius-card: .875rem;
   --s-300: #c5d0dc;
@@ -29,31 +29,31 @@
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --app-bg: #0b121c;
-  --panel: #121d2b;
-  --panel-2: #162334;
-  --border: #1f2d40;
-  --border-soft: #19263a;
-  --text: #f4f7fb;
-  --muted: #8796ad;
+  --app-bg: #1c2532;
+  --panel: #263142;
+  --panel-2: #2d394b;
+  --border: #3a475b;
+  --border-soft: #323e51;
+  --text: #eaeef4;
+  --muted: #9eabbd;
   --accent: color-mix(in srgb, #2563eb 55%, white);
   --accent-strong: color-mix(in srgb, var(--accent) 80%, white);
-  --accent-soft: color-mix(in srgb, var(--accent) 18%, #121d2b);
-  --accent-line: color-mix(in srgb, var(--accent) 40%, #121d2b);
-  --on-accent: #0b121c;
-  --th-bg: #24406a;
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, #263142);
+  --accent-line: color-mix(in srgb, var(--accent) 42%, #263142);
+  --on-accent: #142033;
+  --th-bg: #31507c;
   --th-text: #ffffff;
-  --zebra: #172538;
-  --hover: #1f3552;
+  --zebra: #2a3647;
+  --hover: #33475f;
   --shadow: none;
-  --s-300: #2c3d55;
-  --s-400: #5f708a;
+  --s-300: #45546b;
+  --s-400: #7f8ea5;
   --s-700: #c7d1de;
-  --ok-bg: #12301f; --ok: #4ade80;
-  --bad-bg: #3a1a1f; --bad: #f87171;
-  --warn-bg: #3a2e12; --warn: #fbbf24;
-  --firm-r-bg: #14284a; --firm-r: #93c5fd; --firm-r-line: #1e3a66;
-  --firm-u-bg: #12301f; --firm-u: #86efac; --firm-u-line: #1b4a30;
+  --ok-bg: #1d3b2c; --ok: #6ee7a0;
+  --bad-bg: #4a2a30; --bad: #fca5a5;
+  --warn-bg: #4a3d1e; --warn: #fcd34d;
+  --firm-r-bg: #223b5f; --firm-r: #a9cdfd; --firm-r-line: #32507c;
+  --firm-u-bg: #1d3b2c; --firm-u: #9af0bb; --firm-u-line: #2c5640;
   color-scheme: dark;
 }
 
