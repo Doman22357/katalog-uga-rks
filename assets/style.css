@@ -1,59 +1,39 @@
 /* Каталог макетів — оформлення в стилі AutoRitm (кольори й елементи з autoritm/src/index.css). */
 :root {
-  --app-bg: #e1e7ee;
-  --panel: #f9fafc;
-  --panel-2: #eef2f6;
-  --border: #cfd8e2;
-  --border-soft: #e2e8ee;
-  --text: #162231;
-  --muted: #6b7a8f;
-  --accent: #2563eb;
-  --accent-strong: color-mix(in srgb, var(--accent) 82%, black);
-  --accent-soft: color-mix(in srgb, var(--accent) 12%, white);
-  --accent-line: color-mix(in srgb, var(--accent) 30%, white);
+  --app-bg: #bdc1c6;
+  --panel: #f6f7f8;
+  --panel-2: #e6e8eb;
+  --border: #a9afb6;
+  --border-soft: color-mix(in srgb, #a9afb6 55%, #f6f7f8);
+  --text: #1c1f24;
+  --muted: #565c65;
+  --accent: #1f5fd1;
+  --accent-strong: color-mix(in srgb, #1f5fd1 82%, black);
+  --accent-soft: color-mix(in srgb, #1f5fd1 16%, #f6f7f8);
+  --accent-line: color-mix(in srgb, #1f5fd1 45%, #f6f7f8);
   --on-accent: #ffffff;
-  --th-bg: #dce8f8;
-  --th-text: #0f2747;
-  --zebra: #f0f4f9;
-  --hover: #e2ebf8;
-  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 .375rem 1.25rem rgba(16, 24, 40, .06);
+  --th-bg: #33383f;
+  --th-text: #ffffff;
+  --zebra: color-mix(in srgb, #e6e8eb 50%, #f6f7f8);
+  --hover: color-mix(in srgb, #1f5fd1 12%, #f6f7f8);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 .375rem 1.25rem rgba(0, 0, 0, .08);
   --radius-card: .875rem;
-  --s-300: #c5d0dc;
-  --s-400: #94a3b8;
-  --s-700: #334155;
-  --ok-bg: #e8f6ee; --ok: #0f8a4c;
-  --bad-bg: #fdecec; --bad: #c0261b;
-  --warn-bg: #fff4e5; --warn: #c2410c;
-  --firm-r-bg: #e8f0fe; --firm-r: #1d4fc4; --firm-r-line: #c9dbfb;
-  --firm-u-bg: #e8f6ee; --firm-u: #0b6b3b; --firm-u-line: #c9ead6;
+  --s-300: color-mix(in srgb, #a9afb6 80%, #1c1f24);
+  --s-400: #565c65;
+  --s-700: #1c1f24;
+  --ok-bg: #cfe8d9; --ok: #0d7a43;
+  --bad-bg: #f4d2cf; --bad: #b42318;
+  --warn-bg: #f6dfc6; --warn: #b4500b;
+  --firm-r-bg: #d3e0f7; --firm-r: #1a4fb8; --firm-r-line: color-mix(in srgb, #1a4fb8 40%, #d3e0f7);
+  --firm-u-bg: #cfe8d9; --firm-u: #0b6b3b; --firm-u-line: color-mix(in srgb, #0b6b3b 40%, #cfe8d9);
   color-scheme: light;
 }
-:root[data-theme='dark'] {
-  --app-bg: #1c2532;
-  --panel: #263142;
-  --panel-2: #2d394b;
-  --border: #3a475b;
-  --border-soft: #323e51;
-  --text: #eaeef4;
-  --muted: #9eabbd;
-  --accent: color-mix(in srgb, #2563eb 55%, white);
-  --accent-strong: color-mix(in srgb, var(--accent) 80%, white);
-  --accent-soft: color-mix(in srgb, var(--accent) 20%, #263142);
-  --accent-line: color-mix(in srgb, var(--accent) 42%, #263142);
-  --on-accent: #142033;
-  --th-bg: #31507c;
-  --th-text: #ffffff;
-  --zebra: #2a3647;
-  --hover: #33475f;
-  --shadow: none;
-  --s-300: #45546b;
-  --s-400: #7f8ea5;
-  --s-700: #c7d1de;
-  --ok-bg: #1d3b2c; --ok: #6ee7a0;
-  --bad-bg: #4a2a30; --bad: #fca5a5;
-  --warn-bg: #4a3d1e; --warn: #fcd34d;
-  --firm-r-bg: #223b5f; --firm-r: #a9cdfd; --firm-r-line: #32507c;
-  --firm-u-bg: #1d3b2c; --firm-u: #9af0bb; --firm-u-line: #2c5640;
+/* Синя шапка: свої кольори всередині неї */
+.header {
+  --panel: #1a4fb0; --panel-2: #2459bd; --border: #5f86d0; --border-soft: #3d6bc0;
+  --text: #ffffff; --muted: #d6e3fb; --accent: #ffffff; --on-accent: #1a4fb0;
+  --accent-soft: color-mix(in srgb, #ffffff 16%, #1a4fb0); --accent-line: color-mix(in srgb, #ffffff 45%, #1a4fb0);
+  --warn: #ffd166;
   color-scheme: dark;
 }
 
@@ -73,9 +53,8 @@ td, .num { font-variant-numeric: tabular-nums; }
 /* ---------- Шапка ---------- */
 .header {
   position: sticky; top: 0; z-index: 20;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
+  background: var(--panel); color: var(--text);
+  border-bottom: 1px solid var(--panel);
 }
 .header-in { max-width: 1280px; margin: 0 auto; padding: .6rem 1rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .logo { display: flex; align-items: center; gap: .55rem; font-weight: 700; font-size: 1.05rem; margin-right: auto; }
@@ -89,7 +68,7 @@ td, .num { font-variant-numeric: tabular-nums; }
   border-radius: 999px; padding: .4rem .9rem; font: inherit; font-size: .9rem; font-weight: 500; cursor: pointer;
 }
 .tab:hover { background: var(--panel-2); }
-.tab[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.tab[aria-selected='true'] { background: #ffffff; color: #1a4fb0; font-weight: 600; }
 .tab .cnt { font-size: .75rem; color: var(--warn); margin-left: .2rem; }
 
 main { max-width: 1280px; margin: 0 auto; padding: 1rem; }
@@ -139,7 +118,7 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 .chips { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .82rem; cursor: pointer; }
 .chip:hover { border-color: var(--accent-line); }
-.chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; border-color: var(--accent-line); }
+.chip[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600; border-color: var(--accent); }
 .stat { font-size: .85rem; color: var(--muted); margin: .25rem 0 .75rem; }
 .sep { grid-column: 1 / -1; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: .25rem; }
 
@@ -148,6 +127,7 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 .item {
   display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit;
   transition: border-color .15s, transform .15s;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .08), 0 8px 24px rgba(0, 0, 0, .13);
 }
 .item:hover { border-color: var(--accent-line); transform: translateY(-1px); }
 .ph { position: relative; aspect-ratio: 4 / 3; background: var(--panel-2); border-bottom: 1px solid var(--border-soft); overflow: hidden; }
@@ -155,7 +135,7 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 .rimg { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; object-fit: contain; transform: translate(-50%, -50%) rotate(var(--rot, 0deg)); transition: transform .2s; }
 .rimg.side { width: 75%; height: 133.334%; } /* 90° / 270° у рамці 4:3 */
 .item .bd { flex: 1; display: flex; flex-direction: column; gap: .3rem; padding: .65rem .75rem .75rem; }
-.code { font-weight: 700; font-size: 1.05rem; letter-spacing: .01em; }
+.code { font-weight: 700; font-size: 1.05rem; letter-spacing: .01em; color: var(--accent); }
 .code.none { color: var(--muted); font-weight: 500; font-size: .9rem; }
 .name { font-size: .88rem; }
 .tags { display: flex; flex-wrap: wrap; gap: .25rem; }

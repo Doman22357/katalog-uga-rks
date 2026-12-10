@@ -701,13 +701,6 @@ $('#ordClear').onclick = () => {
   $('#ordUndo').onclick = () => { for (const [id, q] of ordUndo || []) ORD.set(id, q); ordUndo = null; renderOrder(); render(); };
 };
 
-/* ---------------- тема ---------------- */
-$('#themeBtn').onclick = () => {
-  const dark = document.documentElement.dataset.theme !== 'dark';
-  if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
-  try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch { /* сховище недоступне */ }
-};
-
 /* ---------------- вхід ---------------- */
 $('#loginBtn').onclick = () => show('login');
 $('#loginCancel').onclick = () => show('search');
