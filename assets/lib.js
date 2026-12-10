@@ -45,7 +45,7 @@ export function search(items, q, { firm = '', type = '' } = {}) {
   const exact = list.filter(it => it.code_n && keys.includes(it.code_n));
   const rest = list.filter(it => !exact.includes(it) && (
     (it.code_n && keys.some(k => k.length && it.code_n.startsWith(k))) ||
-    words.every(w => fold([it.name, it.code, it.note, it.size, it.type, it.lang, it.firm].join(' ')).includes(w))
+    words.every(w => fold([it.name, it.name_uk, it.code, it.note, it.size, it.type, it.lang, it.firm].join(' ')).includes(w))
   ));
   return { exact, rest };
 }
