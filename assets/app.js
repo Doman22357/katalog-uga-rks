@@ -267,11 +267,11 @@ function renderBill() {
       const flag = r.otherFirm ? `<span class="tag bad">код ${esc(h.firm)}</span>` : (r.alsoOther && i === 0 ? '<span class="tag warn">код є й в іншої фірми</span>' : '');
       return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : (r.qty == null ? '<span class="tag warn" title="Кількість не розпізнано — перевірте рахунок">?</span>' : esc(formatQty(r.qty)))}</td>
         <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
-        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}${S.billOcr && i === 0 ? `<div class="muted" style="font-size:.75rem">«${esc(r.line)}»</div>` : ''}</td>
+        <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
         <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(h.lang) : ''}</span></td></tr>`;
     }).join('');
   }).join('');
-  $('#billOut').innerHTML = (S.billOcr ? '<p class="msg warn">Текст розпізнано з фото — звірте коди й кількість з рахунком. Під кожною позицією показано розпізнаний рядок; помилку виправте в полі вище.</p>' : '') +
+  $('#billOut').innerHTML = (S.billOcr ? '<p class="msg warn">Розпізнано з фото — звірте кількість з рахунком.</p>' : '') +
     `<div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Фірма, тип</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 $('#billIn').addEventListener('input', renderBill);
@@ -428,8 +428,9 @@ function putBillText(text, cropped, fromOcr = true) {
   $('#billIn').value = lines || text;
   S.billOcr = fromOcr;
   renderBill();
-  setOcr(lines ? 'Готово. Перевірте рядки й за потреби поправте текст у полі.'
-    : (cropped ? 'Рядків з кодами не знайдено — нижче весь розпізнаний текст, поправте його.'
+  if (!lines) $('#billText').open = true;
+  setOcr(lines ? 'Готово.'
+    : (cropped ? 'Рядків з кодами не знайдено — розпізнаний текст нижче, поправте його.'
       : 'Рядків з кодами не знайдено. Спробуйте ще раз і виділіть рамкою лише рядки товарів.'), null);
 }
 
@@ -472,6 +473,15 @@ async function runCropOcr(useSel) {
   }
   catch (err) { setOcr('Не вдалося розпізнати: ' + errText(err), null); }
 }
+/** Спершу пробує все фото саме; якщо таблиці з кодами не знайшлось — просить виділити рядки. */
+async function autoOcr(canvas) {
+  CROP.src = canvas;
+  const table = await ocrTable(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height });
+  const lines = table && billLinesOnly(table);
+  if (lines && parseBill(lines, S.items, S.buyer).some(r => r.hits.length)) { putBillText(table, false); return; }
+  setOcr('Таблицю на фото не знайдено — виділіть рамкою рядки товарів.', null);
+  openCrop(canvas);
+}
 $('#cropGo').onclick = () => runCropOcr(true);
 $('#cropAll').onclick = () => runCropOcr(false);
 $('#cropClose').onclick = () => { $('#cropDlg').close(); setOcr('Розпізнавання скасовано.', null); };
@@ -484,9 +494,9 @@ $('#billFile').onchange = async e => {
     if (file.type === 'application/pdf') {
       const r = await readPdf(file);
       if (r.text) { putBillText(r.text, true, false); return; }
-      setOcr('Виділіть рядки товарів на сторінці.', null); openCrop(r.canvas);
+      await autoOcr(r.canvas);
     } else {
-      setOcr('Виділіть рядки товарів на фото.', null); openCrop(await fileToCanvas(file));
+      await autoOcr(await fileToCanvas(file));
     }
   } catch (err) { setOcr('Не вдалося прочитати файл: ' + errText(err), null); }
 };

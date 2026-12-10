@@ -232,3 +232,8 @@ dialog::backdrop { background: rgb(8 15 28 / .55); }
   .logo small { display: none; }
   main { padding: .75rem; }
 }
+
+.bill-text { margin: .75rem 0; }
+.bill-text summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.bill-text summary:hover { color: var(--text); }
+.bill-text textarea { margin-top: .5rem; }
