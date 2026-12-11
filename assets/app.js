@@ -117,6 +117,7 @@ async function load() {
     if (!$('#t-order').hidden) renderOrder();
     if (!$('#t-dup').hidden) renderDup();
     if (!$('#t-types').hidden) renderTypes();
+    updObrTab();
   } catch (e) {
     $('#loadMsg').className = 'msg bad';
     $('#loadMsg').textContent = 'Не вдалося завантажити каталог: ' + errText(e);
@@ -124,14 +125,15 @@ async function load() {
 }
 
 /* ---------------- вкладки ---------------- */
-const TABS = ['search', 'bill', 'order', 'add', 'dup', 'types', 'login'];
+const TABS = ['search', 'bill', 'order', 'add', 'dup', 'types', 'obr', 'login'];
 function show(t) {
-  if ((t === 'add' || t === 'types') && !S.editor) t = 'search';
+  if ((t === 'add' || t === 'types' || t === 'obr') && !S.editor) t = 'search';
   document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
   for (const s of TABS) $('#t-' + s).hidden = s !== t;
   if (t === 'dup') renderDup();
   if (t === 'order') renderOrder();
   if (t === 'types') renderTypes();
+  if (t === 'obr') renderObr();
   if (t === 'add' && !S.editId) suggest();
 }
 document.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => show(b.dataset.t));
@@ -834,11 +836,64 @@ async function applyAuth(session) {
   $('#who').textContent = S.user ? (S.user.email + (S.editor ? ' · редактор' : ' · лише перегляд')) : '';
   $('#loginBtn').hidden = !!S.user; $('#logoutBtn').hidden = !S.user;
   document.querySelectorAll('.needw').forEach(el => { el.hidden = !S.editor; });
-  if (!S.editor && (!$('#t-add').hidden || !$('#t-types').hidden)) show('search');
+  updObrTab();
+  if (!S.editor && (!$('#t-add').hidden || !$('#t-types').hidden || !$('#t-obr').hidden)) show('search');
   if (S.user && !$('#t-login').hidden) show('search');
   render();
 }
 sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => applyAuth(session), 0); });
+
+/* ---------------- обрізка макетів ---------------- */
+// obrizka/manifest.json — підготовлені обрізані файли. Показуємо лише ті, чий старий файл ще на місці.
+let OBR = null;
+async function loadObr() {
+  if (OBR) return OBR;
+  try { const r = await fetch('obrizka/manifest.json', { cache: 'no-cache' }); OBR = r.ok ? await r.json() : []; } catch { OBR = []; }
+  return OBR;
+}
+const obrPending = () => (OBR || []).filter(m => (S.files.get(m.item_id) || []).some(f => f.id === m.file_id && f.path === m.old_path));
+async function updObrTab() {
+  if (!S.editor || !S.loaded) { $('[data-t="obr"]').hidden = true; return; }
+  await loadObr();
+  const n = obrPending().length;
+  $('[data-t="obr"]').hidden = !n; $('#obrN').textContent = n ? `(${n})` : '';
+  if (!n && !$('#t-obr').hidden) show('search');
+  else if (!$('#t-obr').hidden) renderObr();
+}
+function renderObr() {
+  const list = obrPending();
+  $('#obrAll').hidden = !list.length; $('#obrAll').textContent = `Замінити всі (${list.length})`;
+  $('#obrOut').innerHTML = list.length ? list.map(m => {
+    const it = S.items.find(i => i.id === m.item_id);
+    return `<div class="obr-row" data-f="${esc(m.file_id)}">
+      <div class="obr-h"><button class="lnk code" data-open="${esc(m.item_id)}">${esc(it?.code || m.code || '')}</button> <span class="muted">${esc(it?.name || '')}</span><br><span class="muted" style="font-size:.8rem">${esc(m.name)}</span></div>
+      <figure><img src="${esc(m.do)}" alt="Зараз" loading="lazy"><figcaption>Зараз</figcaption></figure>
+      <figure><img src="${esc(m.pislia)}" alt="Після обрізки" loading="lazy"><figcaption>Після обрізки</figcaption></figure>
+      <div><button class="btn btn-sm" data-obr="${esc(m.file_id)}">Замінити</button></div></div>`;
+  }).join('') : '<p class="muted">Усі файли вже замінено.</p>';
+}
+async function replaceObr(m) {
+  const r = await fetch(m.file, { cache: 'no-cache' }); if (!r.ok) throw new Error('не знайдено обрізаний файл ' + m.file);
+  const file = new File([await r.blob()], m.name, { type: m.mime });
+  await uploadFiles(m.item_id, [file]);
+  const r1 = await sb.storage.from(BUCKET).remove([m.old_path]); if (r1.error) throw r1.error;
+  const r2 = await sb.from('katalog_files').delete().eq('id', m.file_id); if (r2.error) throw r2.error;
+}
+async function runObr(list) {
+  const msg = $('#obrMsg'); msg.className = 'msg'; $('#obrAll').disabled = true;
+  document.querySelectorAll('[data-obr]').forEach(b => { b.disabled = true; });
+  let done = 0;
+  try {
+    for (const m of list) { msg.textContent = `Замінюю ${++done} з ${list.length}: ${m.code || m.name}…`; await replaceObr(m); }
+    msg.className = 'msg ok'; msg.textContent = `Замінено файлів: ${done}.`;
+  } catch (err) { msg.className = 'msg bad'; msg.textContent = `Зупинено на ${done} з ${list.length}: ` + errText(err); }
+  finally { $('#obrAll').disabled = false; PDFPREV.clear(); await load(); renderObr(); }
+}
+$('#obrAll').onclick = () => runObr(obrPending());
+$('#obrOut').addEventListener('click', e => {
+  const b = e.target.closest('[data-obr]'); if (b) { const m = obrPending().find(x => x.file_id === b.dataset.obr); if (m) runObr([m]); return; }
+  const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
+});
 
 /* ---------------- старт ---------------- */
 (async () => {
