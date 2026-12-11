@@ -31,6 +31,8 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html assets img _site/
+          # тимчасові обрізані/стиснуті файли для вкладки «Обрізка і стиснення»
+          if [ -d obrizka ]; then cp -r obrizka _site/; fi
           touch _site/.nojekyll
           # нова версія файлів при кожній публікації, щоб браузер не показував стару з кешу
           V=${GITHUB_SHA::8}
