@@ -73,11 +73,10 @@ function afterPdfPreview() {
 }
 /** Головна картинка позиції: перша картинка-файл, перша сторінка PDF або перша сторінка каталогу. */
 function mainImage(it) {
-  const files = S.files.get(it.id) || [];
-  const f = files.find(isImg);
-  if (f) return pubUrl(f.path);
-  const pdf = files.find(isPdf);
-  if (pdf) { const e = pdfPages(pdf.path); if (e.urls?.length) return e.urls[0]; if (!e.failed) return null; }
+  // Головна картинка — перший файл позиції (порядок задає «Зробити першим» у редагуванні).
+  const f = (S.files.get(it.id) || []).find(x => isImg(x) || isPdf(x));
+  if (f && isImg(f)) return pubUrl(f.path);
+  if (f) { const e = pdfPages(f.path); if (e.urls?.length) return e.urls[0]; if (!e.failed) return null; }
   if (it.pages && it.pages.length) return pageImg(it.pages[0]);
   return null;
 }
@@ -154,9 +153,8 @@ $('#q').addEventListener('input', () => { S.shown = 60; if ($('#t-search').hidde
 
 /** Скільки сторінок у PDF, з якого взято головну картинку (0 — якщо картинка не з PDF). */
 function pdfPageCount(it) {
-  const files = S.files.get(it.id) || [];
-  if (files.some(isImg)) return 0;
-  const pdf = files.find(isPdf); if (!pdf) return 0;
+  const pdf = (S.files.get(it.id) || []).find(x => isImg(x) || isPdf(x));
+  if (!pdf || !isPdf(pdf)) return 0;
   return PDFPREV.get(pdf.path)?.urls?.length || 0;
 }
 const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сторінки' : 'сторінок';
@@ -231,18 +229,23 @@ function openItem(id, keepScroll) {
   if (others.length) h += `<p class="msg ${others.some(o => o.firm !== it.firm) ? 'bad' : 'warn'}">Цей код має ще: ${others.map(o => `<button class="lnk" data-open="${esc(o.id)}">${esc(o.firm + ' — ' + o.name)}</button>`).join('; ')}</p>`;
   const pdfFiles = files.filter(isPdf).map(f => ({ f, e: pdfPages(f.path) }));
   const pdfPending = pdfFiles.some(x => !x.e.urls);
-  const pics = [
-    ...files.filter(isImg).map(f => ({ src: pubUrl(f.path), t: f.name })),
-    ...(files.some(f => isImg(f) || isPdf(f)) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }))),
-  ];
-  if (pics.length) h += `<div class="pics">${pics.map(p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`).join('')}</div>`;
-  for (const { f, e } of pdfFiles) {
-    const u = e.urls || []; if (!u.length) continue;
+  const pics = files.some(f => isImg(f) || isPdf(f)) ? [] : (it.pages || []).map(p => ({ src: pageImg(p), t: 'Сторінка каталогу ' + p }));
+  const picBtn = p => `<button class="pic" data-view="${esc(p.src)}" data-title="${esc((it.code || '') + ' — ' + p.t)}">${bigImgHtml(p.src, it.rot || 0, p.t)}</button>`;
+  if (pics.length) h += `<div class="pics">${pics.map(picBtn).join('')}</div>`;
+  // Файли — у їхньому порядку (перший файл зверху); картинки поспіль — в одному ряду.
+  let imgRun = [];
+  const flushImgs = () => { if (imgRun.length) { h += `<div class="pics">${imgRun.map(picBtn).join('')}</div>`; pics.push(...imgRun); imgRun = []; } };
+  for (const f of files) {
+    if (isImg(f)) { imgRun.push({ src: pubUrl(f.path), t: f.name }); continue; }
+    flushImgs();
+    if (!isPdf(f)) continue;
+    const u = pdfPages(f.path).urls || []; if (!u.length) continue;
     h += `${u.length > 1 ? `<p class="muted pdf-h">${esc(f.name || 'PDF')}: ${u.length} ${pagesWord(u.length)}</p>` : ''}<div class="pics${u.length > 1 ? ' pdf-pages' : ''}">${u.map((src, i) => {
       const t = (f.name || 'PDF') + (u.length > 1 ? `, сторінка ${i + 1} з ${u.length}` : '');
       return `<figure class="pdf-pg"><button class="pic" data-view="${esc(src)}" data-title="${esc((it.code || '') + ' — ' + t)}">${bigImgHtml(src, it.rot || 0, t)}</button>${u.length > 1 ? `<figcaption>Сторінка ${i + 1} з ${u.length}</figcaption>` : ''}</figure>`;
     }).join('')}</div>`;
   }
+  flushImgs();
   const pdfs = files.filter(f => !isImg(f));
   if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
   if (pdfPending) h += '<p class="muted">Показую сторінки PDF…</p>';
@@ -597,10 +600,23 @@ $('#nextBtn').onclick = () => { $('#fCode').value = nextCode(prefOf($('#fType').
 
 function renderOldFiles() {
   const files = S.editId ? (S.files.get(S.editId) || []) : [];
-  $('#fOldFiles').innerHTML = files.map(f => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || f.path)}</a>
+  $('#fOldFiles').innerHTML = files.map((f, i) => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || f.path)}</a>
+    ${files.length > 1 ? (i === 0 ? '<span class="tag ok">★ перший</span>' : `<button type="button" class="btn btn-sm" data-firstfile="${esc(f.id)}">Зробити першим</button>`) : ''}
     <button type="button" class="btn btn-sm" data-delfile="${esc(f.id)}">Прибрати</button></li>`).join('');
 }
+/** Перший файл = найраніше доданий: ставимо вибраному час на секунду раніше за всіх. */
+async function makeFirstFile(itemId, fileId) {
+  const files = S.files.get(itemId) || []; const f = files.find(x => x.id === fileId); if (!f) return;
+  const min = Math.min(...files.map(x => Date.parse(x.created_at) || Date.now()));
+  const created_at = new Date(min - 1000).toISOString();
+  const { error } = await sb.from('katalog_files').update({ created_at }).eq('id', fileId);
+  if (error) { toast('Не вдалося змінити порядок: ' + errText(error)); return; }
+  f.created_at = created_at;
+  S.files.set(itemId, [f, ...files.filter(x => x.id !== fileId)]);
+  renderOldFiles(); render(); toast('Файл тепер перший');
+}
 $('#fOldFiles').addEventListener('click', async e => {
+  const ff = e.target.closest('[data-firstfile]'); if (ff) { ff.disabled = true; await makeFirstFile(S.editId, ff.dataset.firstfile); return; }
   const b = e.target.closest('[data-delfile]'); if (!b) return;
   if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно прибрати?'; b.className = 'btn btn-sm btn-danger'; return; }
   const f = (S.files.get(S.editId) || []).find(x => x.id === b.dataset.delfile); if (!f) return;
@@ -654,6 +670,7 @@ function startEdit(it) {
 $('#cancelEdit').onclick = () => { resetForm(); show('search'); };
 
 async function uploadFiles(itemId, fileList) {
+  const paths = [];
   for (const file of fileList) {
     const ext = (file.name.match(/\.([A-Za-z0-9]{1,5})$/) || [, file.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
     const path = `${itemId}/${crypto.randomUUID()}.${ext}`;
@@ -661,7 +678,9 @@ async function uploadFiles(itemId, fileList) {
     if (up.error) throw up.error;
     const { error } = await sb.from('katalog_files').insert({ item_id: itemId, path, name: file.name, mime: file.type || '', size_bytes: file.size });
     if (error) { await sb.storage.from(BUCKET).remove([path]); throw error; }
+    paths.push(path);
   }
+  return paths;
 }
 $('#addF').addEventListener('submit', async e => {
   e.preventDefault();
@@ -875,7 +894,9 @@ function renderObr() {
 async function replaceObr(m) {
   const r = await fetch(m.file, { cache: 'no-cache' }); if (!r.ok) throw new Error('не знайдено обрізаний файл ' + m.file);
   const file = new File([await r.blob()], m.name, { type: m.mime });
-  await uploadFiles(m.item_id, [file]);
+  const old = (S.files.get(m.item_id) || []).find(f => f.id === m.file_id);
+  const [path] = await uploadFiles(m.item_id, [file]);
+  if (old?.created_at) await sb.from('katalog_files').update({ created_at: old.created_at }).eq('path', path);
   const r1 = await sb.storage.from(BUCKET).remove([m.old_path]); if (r1.error) throw r1.error;
   const r2 = await sb.from('katalog_files').delete().eq('id', m.file_id); if (r2.error) throw r2.error;
 }
