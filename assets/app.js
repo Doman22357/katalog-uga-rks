@@ -168,15 +168,16 @@ const langTag = l => splitLangs(l).map(x => `<span class="tag lang ${langCls(x)}
 const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
 function card(it) {
   const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
-  const tags = [it.type].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('') + langTag(it.lang) + (it.size ? `<span class="tag">${esc(it.size)}</span>` : '');
   return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
     <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}${trHtml(it)}</span>
-      <span class="tags">${tags}</span>
       <span class="tags flags">${conflict(it) ? `<span class="tag warn">код повторюється</span>` : ''}</span>
+      <span class="tags t-type">${it.type ? `<span class="tag">${esc(it.type)}</span>` : ''}</span>
+      <span class="tags t-lang">${langTag(it.lang)}</span>
       <div class="firm-wrap"><span class="firm ${fcls(it.firm)}">${esc(it.firm)}</span></div>
+      <span class="tags t-size">${it.size ? `<span class="tag">${esc(it.size)}</span>` : ''}</span>
     </div></div>`;
 }
 function render() {
