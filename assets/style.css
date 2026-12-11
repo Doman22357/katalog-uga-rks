@@ -154,19 +154,22 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 .lang-chips { margin-bottom: .4rem; }
 .lang-other .input { max-width: 12rem; }
 .tag.l-x { background: #e9e4dc; color: #5a4a35; border-color: #d3c9b9; }
-.firm { margin-top: auto; align-self: flex-start; font-size: .75rem; font-weight: 600; padding: .2rem .6rem; border-radius: 999px; border: 1px solid; }
+.firm { align-self: flex-start; font-size: .75rem; font-weight: 600; padding: .2rem .6rem; border-radius: 999px; border: 1px solid; }
 .firm.f-r { background: var(--firm-r-bg); color: var(--firm-r); border-color: var(--firm-r-line); }
 .firm.f-u { background: var(--firm-u-bg); color: var(--firm-u); border-color: var(--firm-u-line); }
-.item .firm-wrap { margin-top: auto; padding-top: .35rem; }
-/* однакові частини карток в одному ряду стоять на одній висоті: картка займає 6 рядків сітки */
+/* Порядок у картці: код, назва, тип, мови, фірма, розмір — кожне з нового рядка.
+   Однакові частини карток в одному ряду стоять на одній висоті: картка займає 8 рядків сітки. */
+.item .bd > .tags:empty { display: none; }
 @supports (grid-template-rows: subgrid) {
   .items { grid-auto-rows: auto; }
-  .item { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; }
+  .item { display: grid; grid-row: span 8; grid-template-rows: subgrid; row-gap: 0; }
   .item .bd { display: contents; }
   .item .bd > * { padding: .3rem .75rem 0; }
   .item .bd > .code { padding-top: .65rem; }
-  .item .bd > .flags:empty { padding: 0; }
-  .item .firm-wrap { align-self: end; padding: .35rem .75rem .75rem; }
+  .item .bd > .tags:empty { display: block; padding: 0; }
+  .item .bd > .t-size { padding-bottom: .75rem; }
+  .item .bd > .t-size:empty { padding: 0 0 .75rem; }
+  .item .firm-wrap { padding-top: .35rem; }
 }
 .more { display: flex; justify-content: center; margin: 1rem 0; }
 .empty { padding: 2rem; text-align: center; color: var(--muted); grid-column: 1 / -1; }
