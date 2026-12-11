@@ -916,6 +916,12 @@ $('#obrOut').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open);
 });
 
+/* ---------------- кнопка «Нагору» ---------------- */
+const toTop = $('#toTop');
+const updToTop = () => { toTop.hidden = window.scrollY < 400; };
+window.addEventListener('scroll', updToTop, { passive: true });
+toTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+
 /* ---------------- старт ---------------- */
 (async () => {
   renderBillFirms(); renderBill();
