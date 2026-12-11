@@ -122,3 +122,16 @@ test('клітинки таблиці: лінії знаходяться, штр
   assert.equal(rows.length, 3);
   for (const r of rows) assert.equal(r.cells.length, 3);
 });
+
+test('фільтр за мовою: позиція з кількома мовами знаходиться за кожною', async () => {
+  const { search, itemLangs } = await import('../assets/lib.js');
+  const items = [
+    { id: 1, firm: 'РКС-ПРОМ', type: 'Етикетка', lang: 'бол/рум/молд', name: 'A', code: 'Е1', code_n: 'Е1' },
+    { id: 2, firm: 'РКС-ПРОМ', type: 'Етикетка', lang: 'укр', name: 'B', code: 'Е2', code_n: 'Е2' },
+    { id: 3, firm: 'РКС-ПРОМ', type: 'Етикетка', lang: '', name: 'C', code: 'Е3', code_n: 'Е3' },
+  ];
+  assert.deepEqual(itemLangs(items[0]), ['бол', 'рум', 'молд']);
+  assert.deepEqual(search(items, '', { lang: 'рум' }).rest.map(i => i.id), [1]);
+  assert.deepEqual(search(items, '', { lang: 'укр' }).rest.map(i => i.id), [2]);
+  assert.equal(search(items, '', {}).rest.length, 3);
+});
