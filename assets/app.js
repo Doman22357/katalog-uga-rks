@@ -918,7 +918,7 @@ $('#obrOut').addEventListener('click', e => {
 
 /* ---------------- кнопка «Нагору» ---------------- */
 const toTop = $('#toTop');
-const updToTop = () => { toTop.hidden = window.scrollY < 400; };
+const updToTop = () => { const on = window.scrollY >= 400; toTop.classList.toggle('show', on); toTop.tabIndex = on ? 0 : -1; };
 window.addEventListener('scroll', updToTop, { passive: true });
 toTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
