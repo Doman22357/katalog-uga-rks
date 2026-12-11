@@ -161,8 +161,12 @@ const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n %
 /** Мова — кольорова плашка: у кожної мови свій колір. */
 const LANG_CLS = { 'укр': 'l-uk', 'рос': 'l-ru', 'рум': 'l-ro', 'молд': 'l-md', 'бол': 'l-bl', 'англ': 'l-en' };
 const langCls = l => LANG_CLS[String(l || '').trim().toLowerCase()] || 'l-x';
-/** Кілька мов зберігаються в одному полі через «/»: «укр/рос/рум». */
-const splitLangs = l => [...new Set(String(l || '').split(/[\/,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean))];
+/** Кілька мов зберігаються в одному полі через «/»: «укр/рос/рум». Порядок завжди однаковий: укр, рос, рум, молд, бол, англ, далі інші. */
+const LANG_ORDER = Object.keys(LANG_CLS);
+const langRank = l => { const i = LANG_ORDER.indexOf(l); return i < 0 ? LANG_ORDER.length : i; };
+const splitLangs = l => [...new Set(String(l || '').split(/[\/,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean))]
+  .sort((a, b) => langRank(a) - langRank(b) || a.localeCompare(b, 'uk'));
+const langText = l => splitLangs(l).join('/');
 const langTag = l => splitLangs(l).map(x => `<span class="tag lang ${langCls(x)}">${esc(x)}</span>`).join('');
 /** Назва + переклад українською з нового рядка (для іноземних мов). */
 const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
@@ -342,7 +346,7 @@ function renderBill() {
       return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : (r.qty == null ? '<span class="tag warn" title="Кількість не розпізнано — перевірте рахунок">?</span>' : esc(formatQty(r.qty)))}</td>
         <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
         <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}${trHtml(h)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
-        <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(h.lang) : ''}</span></td></tr>`;
+        <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(langText(h.lang)) : ''}</span></td></tr>`;
     }).join('');
   }).join('');
   $('#billOut').innerHTML = (S.billOcr ? '<p class="msg warn">Розпізнано з фото — звірте кількість з рахунком.</p>' : '') +
@@ -704,7 +708,7 @@ function renderDup() {
   const g = dupGroups();
   $('#dupOut').innerHTML = g.length ? `<table class="tbl"><thead><tr><th>Код</th><th>Позиції</th></tr></thead><tbody>${g.map(([k, a]) =>
     `<tr><td><b>${esc(k)}</b>${new Set(a.map(i => i.firm)).size > 1 ? ' <span class="tag bad">різні фірми</span>' : ''}</td><td>${a.map(i =>
-      `<div><button class="lnk" data-open="${esc(i.id)}">${esc(i.code)} — ${esc(i.name)}</button> <span class="firm ${fcls(i.firm)}">${esc(i.firm)}</span> <span class="muted">${esc(i.type)}${i.lang ? ', ' + esc(i.lang) : ''}</span></div>`).join('')}</td></tr>`).join('')}</tbody></table>`
+      `<div><button class="lnk" data-open="${esc(i.id)}">${esc(i.code)} — ${esc(i.name)}</button> <span class="firm ${fcls(i.firm)}">${esc(i.firm)}</span> <span class="muted">${esc(i.type)}${i.lang ? ', ' + esc(langText(i.lang)) : ''}</span></div>`).join('')}</td></tr>`).join('')}</tbody></table>`
     : '<p class="muted">Повторів немає.</p>';
 }
 $('#dupOut').addEventListener('click', e => { const o = e.target.closest('[data-open]'); if (o) openItem(o.dataset.open); });
