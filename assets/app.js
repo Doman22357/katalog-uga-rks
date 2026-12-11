@@ -16,7 +16,7 @@ const isImg = f => String(f.mime).startsWith('image/');
 const S = {
   items: [], types: [], files: new Map(), groups: new Map(),
   loaded: false, editor: false, user: null,
-  firm: '', type: '', shown: 60, editId: null, buyer: FIRMS[0],
+  firm: '', type: '', lang: '', shown: 60, editId: null, buyer: FIRMS[0],
 };
 
 /* ---------------- службове ---------------- */
@@ -143,12 +143,17 @@ function renderFilters() {
     .map(([v, l]) => `<button class="chip" aria-pressed="${v === S.firm}" data-f="${esc(v)}">${esc(l)}</button>`).join('');
   $('#tf').innerHTML = [['', 'Усі типи'], ...S.types.map(t => [t.name, t.name])]
     .map(([v, l]) => `<button class="chip" aria-pressed="${v === S.type}" data-ty="${esc(v)}">${esc(l)}</button>`).join('');
+  // Мови: усі відомі + ті, що трапляються в каталозі, у сталому порядку
+  const langs = splitLangs([...LANG_ORDER, ...S.items.map(i => i.lang)].join('/'));
+  $('#lf').innerHTML = `<button class="chip" aria-pressed="${!S.lang}" data-lg="">Усі мови</button>` + langs
+    .map(l => `<button class="chip lang-f ${langCls(l)}" aria-pressed="${l === S.lang}" data-lg="${esc(l)}">${esc(l)}</button>`).join('');
   const cur = $('#fType').value;
   $('#fType').innerHTML = S.types.map(t => `<option value="${esc(t.name)}">${esc(t.name)} (${esc(t.prefix)})</option>`).join('');
   if (cur) $('#fType').value = cur;
 }
 $('#ff').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { S.firm = b.dataset.f; S.shown = 60; renderFilters(); render(); } };
 $('#tf').onclick = e => { const b = e.target.closest('[data-ty]'); if (b) { S.type = b.dataset.ty; S.shown = 60; renderFilters(); render(); } };
+$('#lf').onclick = e => { const b = e.target.closest('[data-lg]'); if (b) { S.lang = b.dataset.lg; S.shown = 60; renderFilters(); render(); } };
 $('#q').addEventListener('input', () => { S.shown = 60; if ($('#t-search').hidden) show('search'); render(); });
 
 /** Скільки сторінок у PDF, з якого взято головну картинку (0 — якщо картинка не з PDF). */
@@ -187,7 +192,7 @@ function card(it) {
 function render() {
   if (!S.loaded) return;
   const q = $('#q').value.trim();
-  const { exact, rest } = search(S.items, q, { firm: S.firm, type: S.type });
+  const { exact, rest } = search(S.items, q, { firm: S.firm, type: S.type, lang: S.lang });
   const sorted = rest.slice().sort((a, b) => (a.code_n || '￿').localeCompare(b.code_n || '￿', 'uk', { numeric: true }));
   $('#stat').textContent = q
     ? (exact.length ? `Код «${q}»: точний збіг — ${exact.length}. Інших позицій: ${sorted.length}.` : `Знайдено позицій: ${sorted.length}.`)

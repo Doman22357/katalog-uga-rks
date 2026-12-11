@@ -36,8 +36,10 @@ export function groupByCode(items) {
 }
 
 /** Пошук: точний збіг коду окремо, далі — код, що починається з введеного, або всі слова в тексті позиції. */
-export function search(items, q, { firm = '', type = '' } = {}) {
-  let list = items.filter(it => (!firm || it.firm === firm) && (!type || it.type === type));
+/** Мови позиції: поле lang через «/» або кому → ['укр', 'рос', ...]. */
+export const itemLangs = it => String(it?.lang || '').split(/[\/,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+export function search(items, q, { firm = '', type = '', lang = '' } = {}) {
+  let list = items.filter(it => (!firm || it.firm === firm) && (!type || it.type === type) && (!lang || itemLangs(it).includes(lang)));
   q = String(q ?? '').trim();
   if (!q) return { exact: [], rest: list };
   const keys = codeKeys(q);
