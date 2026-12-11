@@ -113,7 +113,7 @@ h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
 h3 { font-size: .95rem; margin: 1rem 0 .5rem; }
 
 /* ---------- Пошук і фільтри ---------- */
-.search { display: flex; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+.search { display: flex; gap: .5rem; align-items: center; margin-bottom: .75rem; max-width: 40rem; }
 .search .input { font-size: 1rem; padding: .65rem 1rem; border-radius: 999px; }
 .chips { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .82rem; cursor: pointer; }
