@@ -887,7 +887,7 @@ function renderObr() {
     return `<div class="obr-row" data-f="${esc(m.file_id)}">
       <div class="obr-h"><button class="lnk code" data-open="${esc(m.item_id)}">${esc(it?.code || m.code || '')}</button> <span class="muted">${esc(it?.name || '')}</span><br><span class="muted" style="font-size:.8rem">${esc(m.name)}</span></div>
       <figure><img src="${esc(m.do)}" alt="Зараз" loading="lazy"><figcaption>Зараз</figcaption></figure>
-      <figure><img src="${esc(m.pislia)}" alt="Після обрізки" loading="lazy"><figcaption>Після обрізки</figcaption></figure>
+      <figure><img src="${esc(m.pislia)}" alt="Після" loading="lazy"><figcaption>${m.kind === 'stysk' ? `Після стиснення: ${(m.was / 1e6).toFixed(1)} → ${(m.now / 1e6).toFixed(1)} МБ` : 'Після обрізки'}</figcaption></figure>
       <div><button class="btn btn-sm" data-obr="${esc(m.file_id)}">Замінити</button></div></div>`;
   }).join('') : '<p class="muted">Усі файли вже замінено.</p>';
 }
