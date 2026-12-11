@@ -29,7 +29,7 @@
     <button class="tab needw" role="tab" data-t="add" hidden>Додати позицію</button>
     <button class="tab" role="tab" data-t="dup">Повтори кодів <span class="cnt" id="dupN"></span></button>
     <button class="tab needw" role="tab" data-t="types" hidden>Типи документів</button>
-    <button class="tab" role="tab" data-t="obr" hidden>Обрізка макетів <span class="cnt" id="obrN"></span></button>
+    <button class="tab" role="tab" data-t="obr" hidden>Обрізка і стиснення <span class="cnt" id="obrN"></span></button>
   </nav>
 </header>
 
@@ -152,8 +152,8 @@
   <!-- Обрізка макетів: готові обрізані файли (по одній штуці) замість старих -->
   <section id="t-obr" hidden>
     <div class="card surface">
-      <h2>Обрізка макетів</h2>
-      <p class="muted">Тут макети, у яких на аркуші було кілька штук або багато порожнього місця. Ліворуч — як зараз, праворуч — обрізаний варіант (одна штука). «Замінити» ставить обрізаний файл замість старого; PDF лишається векторним, якість для друку та сама.</p>
+      <h2>Обрізка і стиснення макетів</h2>
+      <p class="muted">Тут макети, у яких на аркуші було кілька штук або багато порожнього місця (праворуч — обрізаний варіант, одна штука), і дуже великі картинки, стиснуті в JPG без зменшення розміру. Ліворуч — як зараз. «Замінити» ставить новий файл замість старого; обрізаний PDF лишається векторним.</p>
       <div class="row" style="margin:.5rem 0 1rem"><button class="btn btn-primary" id="obrAll">Замінити всі</button><span class="msg" id="obrMsg"></span></div>
       <div id="obrOut" class="obr-list"></div>
     </div>
