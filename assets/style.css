@@ -382,3 +382,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 /* зелена позначка на картці замість «+» */
 .ord-in { border: 0; border-radius: 999px; padding: .35rem .7rem; background: #16a34a; color: #fff; font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .18); white-space: nowrap; }
+/* довгі слова в назві чи велика картинка не повинні розширювати картку: інакше «+» з'їжджає за край */
+.item > * { min-width: 0; }
+.item .ph { width: 100%; }
+.item .name { overflow-wrap: anywhere; }
