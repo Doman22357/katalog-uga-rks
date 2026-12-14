@@ -361,3 +361,24 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 #t-search { padding-bottom: 4rem; }
 
 .thumb.nothumb { display: grid; place-items: center; font-size: .75rem; font-weight: 600; color: var(--muted); cursor: default; }
+
+/* ---------- Віконце кількості ---------- */
+#qtyDlg { max-width: min(26rem, calc(100vw - 1.5rem)); }
+.qty-card { padding: 1rem; display: flex; flex-direction: column; gap: .35rem; }
+.qty-it { display: flex; gap: .8rem; align-items: center; margin-bottom: .5rem; }
+.qty-ph { flex: none; width: 5.5rem; height: 4.2rem; position: relative; border-radius: .5rem; overflow: hidden; background: var(--panel-2); border: 1px solid var(--border-soft); }
+.qty-ph .noimg { height: 100%; display: grid; place-items: center; font-weight: 600; color: var(--muted); font-size: .85rem; }
+.qty-code { font-size: 1.1rem; color: var(--accent); }
+.qty-name { font-size: .88rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.qty-in { font-size: 1.4rem !important; text-align: center; font-weight: 600; padding: .55rem; }
+.qty-acts { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; margin-top: .25rem; }
+.qty-acts .btn-primary { min-width: 8rem; }
+.btn-danger-soft { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.btn-ok-soft { background: var(--ok-bg, #dcfce7); color: var(--ok, #16a34a); border-color: transparent; font-weight: 600; }
+/* на телефоні — угорі екрана, щоб клавіатура не закривала */
+@media (max-width: 600px) {
+  #qtyDlg { margin: calc(.75rem + env(safe-area-inset-top)) auto auto; }
+  .qty-acts .btn { flex: 1; }
+}
+/* зелена позначка на картці замість «+» */
+.ord-in { border: 0; border-radius: 999px; padding: .35rem .7rem; background: #16a34a; color: #fff; font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .18); white-space: nowrap; }

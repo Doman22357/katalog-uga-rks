@@ -178,6 +178,13 @@
   <div class="dlg-b" id="dBody"></div>
 </div></dialog>
 
+<dialog id="qtyDlg" aria-label="Кількість для замовлення"><form class="card qty-card" id="qtyF" novalidate>
+  <div class="qty-it"><div class="qty-ph" id="qtyPh"></div><div><b class="qty-code" id="qtyCode"></b><div class="qty-name" id="qtyName"></div></div></div>
+  <label class="label" for="qtyIn">Кількість, шт</label>
+  <input class="input qty-in" id="qtyIn" type="text" inputmode="numeric" pattern="[0-9 ]*" enterkeyhint="done" autocomplete="off">
+  <div class="msg bad" id="qtyMsg"></div>
+  <div class="qty-acts"><button type="button" class="btn" id="qtyCancel">Скасувати</button><button type="button" class="btn btn-danger-soft" id="qtyDel" hidden>Прибрати</button><button type="submit" class="btn btn-primary" id="qtyOk">✓ Додати</button></div>
+</form></dialog>
 <dialog id="viewer"><div class="vw">
   <div class="vw-bar">
     <span class="t" id="vTitle"></span>
