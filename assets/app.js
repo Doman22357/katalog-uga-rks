@@ -270,15 +270,14 @@ function openItem(id, keepScroll) {
   if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
   // Дії — вгорі вікна, щоб не гортати вниз
   const acts = `<div class="row d-acts">${ORD.has(it.id)
-    ? `<span class="tag ok">✓ У замовленні</span> <label class="muted" style="font-size:.85rem">Кількість, шт <input class="input ord-qty" id="dQty" type="number" min="0" step="1" inputmode="numeric" value="${esc(ORD.get(it.id) ?? '')}"></label>`
+    ? `<button class="btn btn-ok-soft" id="dOrd">${ordOkText(ORD.get(it.id) ?? '')} · змінити</button>`
     : '<button class="btn" id="dOrd">＋ До замовлення</button>'}${S.editor ? `<span class="d-sep"></span>
       <button class="btn btn-primary" id="dEdit">Редагувати</button>
       ${pics.length || pdfFiles.some(x => x.e.urls?.length) ? '<button class="btn" id="dRot">↻ Повернути</button>' : ''}
       <button class="btn" id="dDel">Видалити</button><span class="msg" id="dMsg"></span>` : ''}</div>`;
   h = acts + h;
   $('#dBody').innerHTML = h;
-  if ($('#dOrd')) $('#dOrd').onclick = () => { addToOrder(it.id); openItem(it.id); $('#dQty').focus(); };
-  if ($('#dQty')) { $('#dQty').oninput = e => setQty(it.id, e.target.value); $('#dQty').onchange = () => render(); }
+  if ($('#dOrd')) $('#dOrd').onclick = () => addToOrder(it.id, false, () => openItem(it.id));
   if (S.editor) {
     $('#dEdit').onclick = () => { dlg.close(); startEdit(it); };
     if ($('#dRot')) $('#dRot').onclick = () => rotateItem(it.id);
@@ -796,18 +795,44 @@ function updOrdBar(flash) {
   } else if (!bar.classList.contains('flash')) $('#ordBarT').textContent = base;
 }
 $('#ordBar').onclick = () => show('order');
-const ordOkText = q => q === '' || q === 0 ? '✓ Додано — вкажіть кількість' : `✓ У замовленні: ${formatQty(q)} шт`;
+const ordOkText = q => q === '' || q === 0 ? '✓ У замовленні — вкажіть к-сть' : `✓ ${formatQty(q)} шт`;
 function ordCtl(it) {
   if (!ORD.has(it.id)) return `<div class="ord-ctl"><button class="ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
-  return `<div class="ord-ctl in"><span class="ord-ok">${ordOkText(ORD.get(it.id) ?? '')}</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="кількість, шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></div>`;
+  return `<div class="ord-ctl"><button class="ord-in" data-ord="${esc(it.id)}" title="Змінити кількість">${ordOkText(ORD.get(it.id) ?? '')}</button></div>`;
 }
-function addToOrder(id, focus) {
-  const it = S.items.find(x => x.id === id);
-  if (!ORD.has(id)) { ORD.set(id, ''); saveOrder(); }
-  render();
-  if (focus) { const i = document.querySelector(`#res [data-qty="${CSS.escape(id)}"]`); if (i) i.focus({ preventScroll: true }); }
-  updOrdBar(`✓ ${it?.code || 'Позицію'} додано — вкажіть кількість`);
+/** «+» відкриває віконце кількості вгорі екрана; позиція додається лише після «✓ Додати» з кількістю. */
+let qtyId = null, qtyAfter = null;
+function addToOrder(id, _focus, after) {
+  const it = S.items.find(x => x.id === id); if (!it) return;
+  qtyId = id; qtyAfter = after || null;
+  const src = mainImage(it), had = ORD.has(id), q = ORD.get(id);
+  $('#qtyPh').innerHTML = src ? imgHtml(src, it.rot || 0) : `<div class="noimg">${esc(it.code || '—')}</div>`;
+  $('#qtyCode').textContent = it.code || 'без коду';
+  $('#qtyName').textContent = it.name;
+  $('#qtyIn').value = had && q !== '' && q !== 0 ? String(q) : '';
+  $('#qtyMsg').textContent = '';
+  $('#qtyOk').textContent = had ? '✓ Зберегти' : '✓ Додати';
+  $('#qtyDel').hidden = !had;
+  $('#qtyDlg').showModal();
+  $('#qtyIn').focus(); $('#qtyIn').select();
 }
+function closeQty() { $('#qtyIn').blur(); $('#qtyDlg').close(); }
+$('#qtyF').addEventListener('submit', e => {
+  e.preventDefault();
+  const raw = $('#qtyIn').value.replace(/[\s ]/g, '').replace(',', '.');
+  const n = Math.round(+raw);
+  if (!raw || !Number.isFinite(n) || n <= 0) { $('#qtyMsg').textContent = 'Введіть кількість, більшу за 0.'; $('#qtyIn').focus(); return; }
+  const id = qtyId, it = S.items.find(x => x.id === id), had = ORD.has(id);
+  ORD.set(id, n); saveOrder(); closeQty(); render();
+  updOrdBar(`✓ ${it?.code || ''}: ${formatQty(n)} шт ${had ? 'збережено' : 'додано'}`);
+  if (qtyAfter) qtyAfter();
+});
+$('#qtyCancel').onclick = closeQty;
+$('#qtyDel').onclick = () => { const id = qtyId, it = S.items.find(x => x.id === id); ORD.delete(id); saveOrder(); closeQty(); render(); updOrdBar(); toast(`${it?.code || 'Позицію'} прибрано з замовлення`); if (qtyAfter) qtyAfter(); };
+// натискання поза віконцем лише закриває його, нічого не відкриваючи під ним
+$('#qtyDlg').addEventListener('click', e => { if (e.target === $('#qtyDlg')) closeQty(); });
+// «Готово» на клавіатурі телефона = «✓ Додати»
+$('#qtyIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#qtyF').requestSubmit(); } });
 function setQty(id, v) {
   const n = String(v).replace(/\s/g, '');
   ORD.set(id, n === '' ? '' : Math.max(0, Math.round(+n.replace(',', '.')) || 0));
@@ -837,13 +862,14 @@ function renderOrder() {
     <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Тип</th><th></th></tr></thead><tbody>${
     g.rows.map(({ it, qty }, k) => { const src = mainImage(it); return `<tr>
       <td class="c-n">${k + 1}</td><td class="c-code"><b>${esc(it.code)}</b></td>
-      <td class="c-qty"><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
+      <td class="c-qty"><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="text" inputmode="numeric" pattern="[0-9 ]*" enterkeyhint="done" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
       <td class="c-img">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : `<span class="thumb nothumb">${esc(it.code)}</span>`}</td>
       <td class="c-name"><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}${trHtml(it)}</button></td>
       <td class="muted c-type">${esc(it.type)} ${langTag(it.lang)}</td>
       <td class="c-del"><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
   }</tbody></table></div>`).join('');
 }
+$('#ordOut').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-q]')) e.target.blur(); });
 $('#ordOut').addEventListener('input', e => { const i = e.target.closest('[data-q]'); if (i) { setQty(i.dataset.q, i.value); i.classList.toggle('empty', i.value === ''); } });
 $('#ordOut').addEventListener('click', e => {
   const d = e.target.closest('[data-del]'); if (d) { ORD.delete(d.dataset.del); renderOrder(); render(); return; }
