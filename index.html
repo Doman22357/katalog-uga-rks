@@ -44,7 +44,7 @@
     <div class="chips" id="ff" aria-label="Фірма"></div>
     <div class="chips" id="tf" aria-label="Тип документа"></div>
     <div class="chips" id="lf" aria-label="Мова"></div>
-    <div class="stat" id="stat"></div>
+    <div class="stat-row"><div class="stat" id="stat"></div><button class="chip nolay" id="noLay" aria-pressed="false" hidden>Без макета <b id="noLayN"></b></button></div>
     <div class="items" id="res"></div>
     <div class="more"><button class="btn" id="more" hidden>Показати ще</button></div>
   </section>
@@ -204,6 +204,7 @@
 </div></dialog>
 
 <div class="toast" id="toast" hidden></div>
+<button class="ord-bar" id="ordBar" hidden><span class="ob-t" id="ordBarT"></span><span class="ob-go">Відкрити →</span></button>
 <button class="to-top" id="toTop" type="button" aria-label="Нагору" title="Нагору" tabindex="-1">↑</button>
 
 <script type="module" src="assets/app.js"></script>

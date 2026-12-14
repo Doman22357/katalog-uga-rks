@@ -16,7 +16,7 @@ const isImg = f => String(f.mime).startsWith('image/');
 const S = {
   items: [], types: [], files: new Map(), groups: new Map(),
   loaded: false, editor: false, user: null,
-  firm: '', type: '', lang: '', shown: 60, editId: null, buyer: FIRMS[0],
+  firm: '', type: '', lang: '', noLay: false, shown: 60, editId: null, buyer: FIRMS[0],
 };
 
 /* ---------------- службове ---------------- */
@@ -133,6 +133,7 @@ function show(t) {
   if (t === 'order') renderOrder();
   if (t === 'types') renderTypes();
   if (t === 'obr') renderObr();
+  updOrdBar();
   if (t === 'add' && !S.editId) suggest();
 }
 document.querySelectorAll('[role=tab]').forEach(b => b.onclick = () => show(b.dataset.t));
@@ -175,9 +176,11 @@ const langText = l => splitLangs(l).join('/');
 const langTag = l => splitLangs(l).map(x => `<span class="tag lang ${langCls(x)}">${esc(x)}</span>`).join('');
 /** Назва + переклад українською з нового рядка (для іноземних мов). */
 const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
+/** Є макет: завантажений файл або сторінка каталогу дизайнерки. */
+const hasLayout = it => (S.files.get(it.id) || []).length > 0 || (it.pages || []).length > 0;
 function card(it) {
   const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
-  return `<div class="card item" role="button" tabindex="0" data-id="${esc(it.id)}">
+  return `<div class="card item${ORD.has(it.id) ? ' in-ord' : ''}" role="button" tabindex="0" data-id="${esc(it.id)}">
     <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
@@ -192,11 +195,20 @@ function card(it) {
 function render() {
   if (!S.loaded) return;
   const q = $('#q').value.trim();
-  const { exact, rest } = search(S.items, q, { firm: S.firm, type: S.type, lang: S.lang });
+  const found = search(S.items, q, { firm: S.firm, type: S.type, lang: S.lang });
+  const all = found.exact.length + found.rest.length;
+  const noLayN = found.exact.filter(i => !hasLayout(i)).length + found.rest.filter(i => !hasLayout(i)).length;
+  const keep = it => !S.noLay || !hasLayout(it);
+  const exact = found.exact.filter(keep), rest = found.rest.filter(keep);
   const sorted = rest.slice().sort((a, b) => (a.code_n || '￿').localeCompare(b.code_n || '￿', 'uk', { numeric: true }));
-  $('#stat').textContent = q
-    ? (exact.length ? `Код «${q}»: точний збіг — ${exact.length}. Інших позицій: ${sorted.length}.` : `Знайдено позицій: ${sorted.length}.`)
-    : `Усього позицій: ${sorted.length}.`;
+  $('#stat').textContent = S.noLay
+    ? `Без макета: ${exact.length + sorted.length} з ${all}.`
+    : q
+      ? (exact.length ? `Код «${q}»: точний збіг — ${exact.length}. Інших позицій: ${sorted.length}.` : `Знайдено позицій: ${sorted.length}.`)
+      : `Усього позицій: ${sorted.length}, з них без макета: ${noLayN}.`;
+  $('#noLay').hidden = !noLayN && !S.noLay;
+  $('#noLay').setAttribute('aria-pressed', String(S.noLay));
+  $('#noLayN').textContent = noLayN;
   let h = '';
   if (exact.length) h += `<div class="sep">Точний збіг коду</div>${exact.map(card).join('')}${sorted.length ? '<div class="sep">Схожі</div>' : ''}`;
   h += sorted.slice(0, S.shown).map(card).join('');
@@ -204,6 +216,7 @@ function render() {
   $('#more').hidden = sorted.length <= S.shown;
 }
 $('#more').onclick = () => { S.shown += 60; render(); };
+$('#noLay').onclick = () => { S.noLay = !S.noLay; S.shown = 60; render(); };
 $('#res').addEventListener('click', e => {
   if (e.target.closest('.ord-ctl')) { const a = e.target.closest('[data-ord]'); if (a) { e.stopPropagation(); addToOrder(a.dataset.ord, true); } return; }
   const c = e.target.closest('.item'); if (c) openItem(c.dataset.id);
@@ -764,24 +777,52 @@ const ORD = new Map(); // id → кількість (число або '')
 try { for (const [id, q] of JSON.parse(localStorage.getItem('order') || '[]')) ORD.set(id, q); } catch { /* порожньо */ }
 function saveOrder() {
   try { localStorage.setItem('order', JSON.stringify([...ORD])); } catch { /* сховище недоступне */ }
-  $('#ordN').textContent = ORD.size ? `(${ORD.size})` : '';
+  $('#ordN').textContent = ORD.size ? String(ORD.size) : '';
+  updOrdBar();
 }
+const posWord = n => n % 10 === 1 && n % 100 !== 11 ? 'позиція' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'позиції' : 'позицій';
+let ordFlashT;
+/** Плашка внизу екрана: скільки позицій у замовленні; після додавання коротко показує, що саме додано. */
+function updOrdBar(flash) {
+  const bar = $('#ordBar'), onSearch = !$('#t-search').hidden;
+  bar.hidden = !ORD.size || !onSearch;
+  if (bar.hidden) return;
+  const base = `🧾 У замовленні: ${ORD.size} ${posWord(ORD.size)}`;
+  if (flash) {
+    clearTimeout(ordFlashT); $('#ordBarT').textContent = flash;
+    bar.classList.remove('flash'); void bar.offsetWidth; bar.classList.add('flash');
+    const n = $('#ordN'); n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
+    ordFlashT = setTimeout(() => { $('#ordBarT').textContent = `🧾 У замовленні: ${ORD.size} ${posWord(ORD.size)}`; bar.classList.remove('flash'); }, 2600);
+  } else if (!bar.classList.contains('flash')) $('#ordBarT').textContent = base;
+}
+$('#ordBar').onclick = () => show('order');
+const ordOkText = q => q === '' || q === 0 ? '✓ Додано — вкажіть кількість' : `✓ У замовленні: ${formatQty(q)} шт`;
 function ordCtl(it) {
-  if (!ORD.has(it.id)) return `<div class="ord-ctl"><button class="ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення">+</button></div>`;
-  return `<div class="ord-ctl in"><span class="ord-ok">✓ Додано до замовлення</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="кількість, шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></div>`;
+  if (!ORD.has(it.id)) return `<div class="ord-ctl"><button class="ord-add" data-ord="${esc(it.id)}" title="Додати до замовлення" aria-label="Додати до замовлення"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
+  return `<div class="ord-ctl in"><span class="ord-ok">${ordOkText(ORD.get(it.id) ?? '')}</span><input class="input ord-qty" type="number" min="0" step="1" inputmode="numeric" placeholder="кількість, шт" aria-label="Кількість, шт" data-qty="${esc(it.id)}" value="${esc(ORD.get(it.id) ?? '')}"></div>`;
 }
 function addToOrder(id, focus) {
+  const it = S.items.find(x => x.id === id);
   if (!ORD.has(id)) { ORD.set(id, ''); saveOrder(); }
   render();
-  if (focus) { const i = document.querySelector(`#res [data-qty="${CSS.escape(id)}"]`); if (i) i.focus(); }
-  toast('Додано до замовлення');
+  if (focus) { const i = document.querySelector(`#res [data-qty="${CSS.escape(id)}"]`); if (i) i.focus({ preventScroll: true }); }
+  updOrdBar(`✓ ${it?.code || 'Позицію'} додано — вкажіть кількість`);
 }
 function setQty(id, v) {
   const n = String(v).replace(/\s/g, '');
   ORD.set(id, n === '' ? '' : Math.max(0, Math.round(+n.replace(',', '.')) || 0));
   saveOrder();
 }
-$('#res').addEventListener('input', e => { const i = e.target.closest('[data-qty]'); if (i) setQty(i.dataset.qty, i.value); });
+$('#res').addEventListener('input', e => {
+  const i = e.target.closest('[data-qty]'); if (!i) return;
+  setQty(i.dataset.qty, i.value);
+  const ok = i.closest('.ord-ctl')?.querySelector('.ord-ok'); if (ok) ok.textContent = ordOkText(ORD.get(i.dataset.qty));
+});
+$('#res').addEventListener('change', e => {
+  const i = e.target.closest('[data-qty]'); if (!i) return;
+  const it = S.items.find(x => x.id === i.dataset.qty), q = ORD.get(i.dataset.qty);
+  if (q !== '' && q !== 0) updOrdBar(`✓ ${it?.code || ''}: ${formatQty(q)} шт у замовленні`);
+});
 function orderRows() {
   const rows = [];
   for (const [id, qty] of ORD) { const it = S.items.find(x => x.id === id); if (it) rows.push({ it, qty }); }
@@ -793,14 +834,14 @@ function renderOrder() {
   $('#ordActions').hidden = !groups.length; $('#ordMsg').textContent = '';
   if (!groups.length) { $('#ordOut').innerHTML = '<p class="muted">Замовлення порожнє. Знайдіть позицію в пошуку й натисніть <b>+</b>.</p>'; return; }
   $('#ordOut').innerHTML = groups.map(g => `<h3 class="ord-firm"><span class="firm ${fcls(g.firm)}">${esc(g.firm)}</span></h3>
-    <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th class="hm">Макет</th><th>Позиція</th><th class="hm">Тип</th><th></th></tr></thead><tbody>${
+    <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Тип</th><th></th></tr></thead><tbody>${
     g.rows.map(({ it, qty }, k) => { const src = mainImage(it); return `<tr>
-      <td>${k + 1}</td><td><b>${esc(it.code)}</b></td>
-      <td><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
-      <td class="hm">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : ''}</td>
-      <td><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}${trHtml(it)}</button></td>
-      <td class="muted hm">${esc(it.type)} ${langTag(it.lang)}</td>
-      <td><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
+      <td class="c-n">${k + 1}</td><td class="c-code"><b>${esc(it.code)}</b></td>
+      <td class="c-qty"><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="number" min="0" step="1" inputmode="numeric" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
+      <td class="c-img">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : `<span class="thumb nothumb">${esc(it.code)}</span>`}</td>
+      <td class="c-name"><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}${trHtml(it)}</button></td>
+      <td class="muted c-type">${esc(it.type)} ${langTag(it.lang)}</td>
+      <td class="c-del"><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
   }</tbody></table></div>`).join('');
 }
 $('#ordOut').addEventListener('input', e => { const i = e.target.closest('[data-q]'); if (i) { setQty(i.dataset.q, i.value); i.classList.toggle('empty', i.value === ''); } });
