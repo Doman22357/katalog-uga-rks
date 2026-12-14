@@ -305,3 +305,16 @@ button, [role=button], a, .chip, .tab { -webkit-tap-highlight-color: transparent
 .chip.lang-f { font-weight: 600; }
 /* Коли збоку немає вільного поля, лишаємо праворуч смугу під кнопку «Нагору», щоб вона не заступала картки */
 @media (min-width: 601px) and (max-width: 1400px) { main { padding-right: 3.6rem; } }
+
+/* ---------- iPhone / Safari ---------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Safari збільшує сторінку при натисканні на поле зі шрифтом менше 16px і не повертає назад */
+@media (max-width: 900px) { .input, select.input, textarea.input, #q { font-size: 16px; } }
+/* висота екрана без панелей Safari; вирізи та смужка «додому» */
+.dlg { max-height: 92dvh; }
+#viewer { max-height: 100dvh; height: 100dvh; }
+.vw { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+.vw-bar { padding-top: max(.5rem, env(safe-area-inset-top)); }
+.header-in, .tabs, main { padding-left: max(1rem, env(safe-area-inset-left)); }
+.to-top { bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+@media (max-width: 600px) { .to-top { bottom: calc(.9rem + env(safe-area-inset-bottom)); } }
