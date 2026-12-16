@@ -315,10 +315,9 @@ function openItem(id, keepScroll) {
     }).join('')}</div>`;
   }
   flushImgs();
-  const pdfs = files.filter(f => !isImg(f));
-  if (pdfs.length) h += `<ul class="files">${pdfs.map(f => `<li>📄 <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'PDF')}</a></li>`).join('')}</ul>`;
+  if (files.length) h += `<ul class="files">${files.map(f => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || 'файл')}</a>${sizeTag(f)}</li>`).join('')}</ul>`;
   if (pdfPending) h += '<p class="muted">Показую сторінки PDF…</p>';
-  if (!pics.length && !pdfs.length) h += '<p class="muted">Картинки макета поки немає.</p>';
+  if (!pics.length && !files.some(f => !isImg(f))) h += '<p class="muted">Картинки макета поки немає.</p>';
   // Дії — вгорі вікна, щоб не гортати вниз
   const acts = `<div class="row d-acts">${ORD.has(it.id)
     ? `<button class="btn btn-ok-soft" id="dOrd">${ordOkText(ORD.get(it.id) ?? '')} · змінити</button>`
@@ -668,7 +667,7 @@ $('#nextBtn').onclick = () => { $('#fCode').value = nextCode(prefOf($('#fType').
 
 function renderOldFiles() {
   const files = S.editId ? (S.files.get(S.editId) || []) : [];
-  $('#fOldFiles').innerHTML = files.map((f, i) => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || f.path)}</a>
+  $('#fOldFiles').innerHTML = files.map((f, i) => `<li>${isImg(f) ? '🖼' : '📄'} <a href="${esc(pubUrl(f.path))}" target="_blank" rel="noopener">${esc(f.name || f.path)}</a>${sizeTag(f)}
     ${files.length > 1 ? (i === 0 ? '<span class="tag ok">★ перший</span>' : `<button type="button" class="btn btn-sm" data-firstfile="${esc(f.id)}">Зробити першим</button>`) : ''}
     <button type="button" class="btn btn-sm" data-delfile="${esc(f.id)}">Прибрати</button></li>`).join('');
 }
@@ -740,6 +739,12 @@ $('#cancelEdit').onclick = () => { resetForm(); show('search'); };
 /** Велику картинку (понад 2 МБ) перед завантаженням переводимо в JPG без зменшення роздільності.
     Беремо стиснутий файл, лише якщо він помітно менший; інакше (чи якщо браузер не впорався) — оригінал. */
 const SHRINK_MIN = 2 * 1024 * 1024;
+/** Розмір файлу: «850 КБ», «1,7 МБ»; понад 2 МБ — помаранчевим (такий файл варто стиснути). */
+function sizeTag(f) {
+  const n = +f.size_bytes; if (!n) return '';
+  const t = n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' КБ' : mb(n);
+  return ` <span class="fsize${n > 2 * 1048576 ? ' big' : ''}">${t}</span>`;
+}
 const mb = n => (n / 1048576).toLocaleString('uk-UA', { maximumFractionDigits: 1 }) + ' МБ';
 async function shrinkImage(file) {
   if (file.size < SHRINK_MIN || !/^image\/(png|jpeg|webp|bmp)$/i.test(file.type)) return file;
