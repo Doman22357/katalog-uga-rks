@@ -11,6 +11,8 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const pageImg = p => 'img/p-' + String(p).padStart(3, '0') + '.jpg';
 const fcls = f => f === 'РКС-ПРОМ' ? 'f-r' : 'f-u';
 const pubUrl = path => sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+/** Зменшена копія картинки для карток і мініатюр (Supabase стискає на льоту, ~30 КБ замість кількох МБ). */
+const thumbUrl = path => pubUrl(path).replace('/object/public/', '/render/image/public/') + '?width=500&quality=70&resize=contain';
 const isImg = f => String(f.mime).startsWith('image/');
 
 const S = {
@@ -66,17 +68,58 @@ function pdfPages(path) {
   }
   return e;
 }
+/* Мініатюра PDF для картки: лише перша сторінка, невелика, і лише коли картка з'являється на екрані.
+   Усі сторінки у великому розмірі малюються тільки у вікні позиції (pdfPages). */
+const PDFTHUMB = new Map(); // шлях → { url, n, failed }
+const thumbQueue = []; let thumbBusy = 0, thumbT;
+function pdfThumb(path) {
+  let e = PDFTHUMB.get(path);
+  if (!e) { e = { url: null, n: 0, failed: false, queued: false }; PDFTHUMB.set(path, e); }
+  return e;
+}
+function queuePdfThumb(path) {
+  const e = pdfThumb(path); if (e.queued) return; e.queued = true; thumbQueue.push(path); pumpThumbs();
+}
+function pumpThumbs() {
+  while (thumbBusy < 2 && thumbQueue.length) {
+    const path = thumbQueue.shift(), e = PDFTHUMB.get(path); thumbBusy++;
+    (async () => {
+      const full = PDFPREV.get(path);
+      if (full?.urls?.length) { e.url = full.urls[0]; e.n = full.urls.length; return; }
+      const pdfjs = await loadPdfjs();
+      const pdf = await pdfjs.getDocument({ url: pubUrl(path), disableAutoFetch: true, disableStream: true }).promise;
+      const page = await pdf.getPage(1), v = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(2, 520 / Math.max(v.width, v.height)) });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      e.url = URL.createObjectURL(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8))); e.n = Math.min(pdf.numPages, 40);
+      pdf.destroy();
+    })().catch(err => { e.failed = true; console.warn('PDF thumb', path, err); })
+      .finally(() => { thumbBusy--; pumpThumbs(); clearTimeout(thumbT); thumbT = setTimeout(() => { render(); if (!$('#t-order').hidden) renderOrder(); }, 80); });
+  }
+}
+const pdfIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
+  for (const x of es) if (x.isIntersecting) { pdfIO.unobserve(x.target); queuePdfThumb(x.target.dataset.pdf); }
+}, { rootMargin: '400px 0px' }) : null;
+function watchPdfThumbs(root) {
+  for (const el of root.querySelectorAll('[data-pdf]')) { if (pdfIO) pdfIO.observe(el); else queuePdfThumb(el.dataset.pdf); }
+}
 function afterPdfPreview() {
   render();
   if (!$('#t-order').hidden) renderOrder();
   const dlg = $('#dlg'); if (dlg.open && dlg.dataset.id) openItem(dlg.dataset.id, true);
 }
 /** Головна картинка позиції: перша картинка-файл, перша сторінка PDF або перша сторінка каталогу. */
-function mainImage(it) {
+function mainImage(it, full) {
   // Головна картинка — перший файл позиції (порядок задає «Зробити першим» у редагуванні).
   const f = (S.files.get(it.id) || []).find(x => isImg(x) || isPdf(x));
-  if (f && isImg(f)) return pubUrl(f.path);
-  if (f) { const e = pdfPages(f.path); if (e.urls?.length) return e.urls[0]; if (!e.failed) return null; }
+  if (f && isImg(f)) return full ? pubUrl(f.path) : thumbUrl(f.path);
+  if (f) {
+    const big = PDFPREV.get(f.path); if (big?.urls?.length) return big.urls[0];
+    const t = PDFTHUMB.get(f.path); if (t?.url) return t.url;
+    if (!t?.failed && !big?.failed) return null;
+  }
   if (it.pages && it.pages.length) return pageImg(it.pages[0]);
   return null;
 }
@@ -85,9 +128,11 @@ function bigImgHtml(src, rot, alt = '') {
   if (rot === 90 || rot === 270) return `<div class="ph">${imgHtml(src, rot, alt)}</div>`;
   return `<img class="full" style="--rot:${rot || 0}deg" loading="lazy" src="${esc(src)}" alt="${esc(alt)}">`;
 }
+// якщо зменшена копія недоступна, показуємо оригінал
+const fallback = src => src.includes('/render/image/public/') ? ` onerror="this.onerror=null;this.src='${esc(src.replace('/render/image/public/', '/object/public/').split('?')[0])}'"` : '';
 function imgHtml(src, rot, alt = '') {
   const side = rot === 90 || rot === 270;
-  return `<img class="rimg${side ? ' side' : ''}" style="--rot:${rot || 0}deg" loading="lazy" src="${esc(src)}" alt="${esc(alt)}">`;
+  return `<img class="rimg${side ? ' side' : ''}" style="--rot:${rot || 0}deg" loading="lazy" src="${esc(src)}" alt="${esc(alt)}"${fallback(src)}>`;
 }
 
 /* ---------------- завантаження ---------------- */
@@ -161,7 +206,7 @@ $('#q').addEventListener('input', () => { S.shown = 60; if ($('#t-search').hidde
 function pdfPageCount(it) {
   const pdf = (S.files.get(it.id) || []).find(x => isImg(x) || isPdf(x));
   if (!pdf || !isPdf(pdf)) return 0;
-  return PDFPREV.get(pdf.path)?.urls?.length || 0;
+  return PDFPREV.get(pdf.path)?.urls?.length || PDFTHUMB.get(pdf.path)?.n || 0;
 }
 const pagesWord = n => n % 10 === 1 && n % 100 !== 11 ? 'сторінка' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сторінки' : 'сторінок';
 /** Мова — кольорова плашка: у кожної мови свій колір. */
@@ -178,10 +223,15 @@ const langTag = l => splitLangs(l).map(x => `<span class="tag lang ${langCls(x)}
 const trHtml = it => it.name_uk ? `<span class="tr">${esc(it.name_uk)}</span>` : '';
 /** Є макет: завантажений файл або сторінка каталогу дизайнерки. */
 const hasLayout = it => (S.files.get(it.id) || []).length > 0 || (it.pages || []).length > 0;
+/** Якщо головний файл — PDF без готової мініатюри, позначаємо картку, щоб домалювати мініатюру, коли вона з'явиться на екрані. */
+function pdfWait(it) {
+  const f = (S.files.get(it.id) || []).find(x => isImg(x) || isPdf(x));
+  return f && isPdf(f) && !PDFTHUMB.get(f.path)?.failed ? ` data-pdf="${esc(f.path)}"` : '';
+}
 function card(it) {
   const src = mainImage(it), rot = it.rot || 0, np = pdfPageCount(it);
   return `<div class="card item${ORD.has(it.id) ? ' in-ord' : ''}" role="button" tabindex="0" data-id="${esc(it.id)}">
-    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg">${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
+    <div class="ph">${src ? imgHtml(src, rot, 'Макет ' + (it.code || '')) : `<div class="noimg"${pdfWait(it)}>${esc(it.code || '—')}</div>`}${np > 1 ? `<span class="pg-badge">📄 ${np} ${pagesWord(np)}</span>` : ''}${ordCtl(it)}</div>
     <div class="bd">
       <span class="code${it.code ? '' : ' none'}">${esc(it.code || 'без коду')}</span>
       <span class="name">${esc(it.name)}${trHtml(it)}</span>
@@ -213,6 +263,7 @@ function render() {
   if (exact.length) h += `<div class="sep">Точний збіг коду</div>${exact.map(card).join('')}${sorted.length ? '<div class="sep">Схожі</div>' : ''}`;
   h += sorted.slice(0, S.shown).map(card).join('');
   $('#res').innerHTML = h || '<div class="empty">Нічого не знайдено. Перевірте код або спробуйте частину назви.</div>';
+  watchPdfThumbs($('#res'));
   $('#more').hidden = sorted.length <= S.shown;
 }
 $('#more').onclick = () => { S.shown += 60; render(); };
@@ -363,10 +414,10 @@ function renderBill() {
     if (!r.hits.length) return `<tr class="miss"><td>${n}</td><td><b>${esc(r.code || '?')}</b></td><td class="n">${esc(formatQty(r.qty))}</td><td></td>
       <td colspan="2">Код не знайдено в каталозі <span class="muted">(«${esc(r.line)}»)</span></td></tr>`;
     return r.hits.map((h, i) => {
-      const src = mainImage(h);
+      const src = mainImage(h), big = mainImage(h, true);
       const flag = r.otherFirm ? `<span class="tag bad">код ${esc(h.firm)}</span>` : (r.alsoOther && i === 0 ? '<span class="tag warn">код є й в іншої фірми</span>' : '');
       return `<tr><td>${i ? '' : n}</td><td><b>${i ? '' : esc(h.code)}</b></td><td class="n">${i ? '' : (r.qty == null ? '<span class="tag warn" title="Кількість не розпізнано — перевірте рахунок">?</span>' : esc(formatQty(r.qty)))}</td>
-        <td>${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
+        <td>${src ? `<button class="thumb" data-view="${esc(big)}" data-title="${esc(h.code + ' — ' + h.name)}" data-r="${h.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, h.rot || 0)}</button>` : ''}</td>
         <td><button class="lnk" data-open="${esc(h.id)}">${esc(h.name)}${trHtml(h)}</button> ${flag}${r.hits.length > 1 && i === 0 ? ' <span class="tag warn">кілька позицій з цим кодом</span>' : ''}</td>
         <td><span class="firm ${fcls(h.firm)}">${esc(h.firm)}</span> <span class="muted">${esc(h.type)}${h.lang ? ', ' + esc(langText(h.lang)) : ''}</span></td></tr>`;
     }).join('');
@@ -860,14 +911,15 @@ function renderOrder() {
   if (!groups.length) { $('#ordOut').innerHTML = '<p class="muted">Замовлення порожнє. Знайдіть позицію в пошуку й натисніть <b>+</b>.</p>'; return; }
   $('#ordOut').innerHTML = groups.map(g => `<h3 class="ord-firm"><span class="firm ${fcls(g.firm)}">${esc(g.firm)}</span></h3>
     <div class="tbl-wrap card"><table class="tbl"><thead><tr><th>№</th><th>Код</th><th>К-сть, шт</th><th>Макет</th><th>Позиція</th><th>Тип</th><th></th></tr></thead><tbody>${
-    g.rows.map(({ it, qty }, k) => { const src = mainImage(it); return `<tr>
+    g.rows.map(({ it, qty }, k) => { const src = mainImage(it), big = mainImage(it, true); return `<tr>
       <td class="c-n">${k + 1}</td><td class="c-code"><b>${esc(it.code)}</b></td>
       <td class="c-qty"><input class="input ord-qty${qty === '' ? ' empty' : ''}" type="text" inputmode="numeric" pattern="[0-9 ]*" enterkeyhint="done" placeholder="шт" aria-label="Кількість, шт" data-q="${esc(it.id)}" value="${esc(qty)}"></td>
-      <td class="c-img">${src ? `<button class="thumb" data-view="${esc(src)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : `<span class="thumb nothumb">${esc(it.code)}</span>`}</td>
+      <td class="c-img">${src ? `<button class="thumb" data-view="${esc(big)}" data-title="${esc(it.code + ' — ' + it.name)}" data-r="${it.rot || 0}" aria-label="Збільшити макет">${imgHtml(src, it.rot || 0)}</button>` : `<span class="thumb nothumb"${pdfWait(it)}>${esc(it.code)}</span>`}</td>
       <td class="c-name"><button class="lnk" data-open="${esc(it.id)}">${esc(it.name)}${trHtml(it)}</button></td>
       <td class="muted c-type">${esc(it.type)} ${langTag(it.lang)}</td>
       <td class="c-del"><button class="btn btn-icon btn-sm" data-del="${esc(it.id)}" title="Прибрати з замовлення" aria-label="Прибрати">✕</button></td></tr>`; }).join('')
   }</tbody></table></div>`).join('');
+  watchPdfThumbs($('#ordOut'));
 }
 $('#ordOut').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-q]')) e.target.blur(); });
 $('#ordOut').addEventListener('input', e => { const i = e.target.closest('[data-q]'); if (i) { setQty(i.dataset.q, i.value); i.classList.toggle('empty', i.value === ''); } });
