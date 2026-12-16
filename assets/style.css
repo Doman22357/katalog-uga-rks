@@ -386,3 +386,5 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .item > * { min-width: 0; }
 .item .ph { width: 100%; }
 .item .name { overflow-wrap: anywhere; }
+.fsize { font-size: .78rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fsize.big { color: #b45309; font-weight: 600; }
