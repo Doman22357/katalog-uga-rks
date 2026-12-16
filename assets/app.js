@@ -25,7 +25,7 @@ const S = {
 let toastT;
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3200);
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, msg.length > 60 ? 6500 : 3200);
 }
 function errText(e) {
   const m = e?.message || String(e);
@@ -737,9 +737,29 @@ function startEdit(it) {
 }
 $('#cancelEdit').onclick = () => { resetForm(); show('search'); };
 
-async function uploadFiles(itemId, fileList) {
+/** Велику картинку (понад 2 МБ) перед завантаженням переводимо в JPG без зменшення роздільності.
+    Беремо стиснутий файл, лише якщо він помітно менший; інакше (чи якщо браузер не впорався) — оригінал. */
+const SHRINK_MIN = 2 * 1024 * 1024;
+const mb = n => (n / 1048576).toLocaleString('uk-UA', { maximumFractionDigits: 1 }) + ' МБ';
+async function shrinkImage(file) {
+  if (file.size < SHRINK_MIN || !/^image\/(png|jpeg|webp|bmp)$/i.test(file.type)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    if (bmp.width * bmp.height > 16.7e6 && /iPhone|iPad|Macintosh.*Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent)) { bmp.close(); return file; } // межа полотна в Safari
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0); bmp.close();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+    c.width = c.height = 0;
+    if (!blob || blob.size > file.size * 0.85) return file;
+    const out = new File([blob], file.name.replace(/\.[A-Za-z0-9]{1,5}$/, '') + '.jpg', { type: 'image/jpeg' });
+    out.shrunkFrom = file.size; return out;
+  } catch (err) { console.warn('стиснення', file.name, err); return file; }
+}
+async function uploadFiles(itemId, fileList, onShrink) {
   const paths = [];
-  for (const file of fileList) {
+  for (const orig of fileList) {
+    const file = await shrinkImage(orig);
+    if (file.shrunkFrom && onShrink) onShrink(`${orig.name}: ${mb(file.shrunkFrom)} → ${mb(file.size)}`);
     const ext = (file.name.match(/\.([A-Za-z0-9]{1,5})$/) || [, file.type === 'application/pdf' ? 'pdf' : 'jpg'])[1].toLowerCase();
     const path = `${itemId}/${crypto.randomUUID()}.${ext}`;
     const up = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
@@ -769,11 +789,11 @@ $('#addF').addEventListener('submit', async e => {
       const { data: row, error } = await sb.from('katalog_items').insert(data).select('id').single(); if (error) throw error;
       id = row.id;
     }
-    const files = [...$('#fFiles').files];
+    const files = [...$('#fFiles').files], shrunk = [];
     if (files.length) {
-      msg.textContent = 'Завантажую файли…';
+      msg.textContent = files.some(f => f.size >= SHRINK_MIN && /^image\//.test(f.type)) ? 'Стискаю великі картинки й завантажую…' : 'Завантажую файли…';
       const old = S.editId ? (S.files.get(id) || []) : [];
-      await uploadFiles(id, files);
+      await uploadFiles(id, files, t => shrunk.push(t));
       // Нові файли замінюють старі: старі прибираємо зі сховища й з бази, поворот скидаємо.
       if (old.length) {
         msg.textContent = 'Прибираю старі файли…';
@@ -784,7 +804,7 @@ $('#addF').addEventListener('submit', async e => {
     }
     const wasEdit = !!S.editId;
     await load(); resetForm(); show('search');
-    toast(wasEdit ? 'Зміни збережено' : 'Позицію додано');
+    toast((wasEdit ? 'Зміни збережено' : 'Позицію додано') + (shrunk.length ? '. Стиснуто: ' + shrunk.join('; ') : ''));
     openItem(id);
   } catch (err) { msg.className = 'msg bad'; msg.textContent = 'Не збережено: ' + errText(err); }
   finally { btn.disabled = false; }
