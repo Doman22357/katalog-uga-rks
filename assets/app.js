@@ -254,13 +254,14 @@ function render() {
   $('#stat').textContent = S.noLay
     ? `Без макета: ${exact.length + sorted.length} з ${all}.`
     : q
-      ? (exact.length ? `Код «${q}»: точний збіг — ${exact.length}. Інших позицій: ${sorted.length}.` : `Знайдено позицій: ${sorted.length}.`)
+      ? (exact.length ? `Знайдено позицій: ${exact.length + sorted.length} (точний збіг коду — першим${sorted.length ? `, ще схожих: ${sorted.length}` : ''}).` : `Знайдено позицій: ${sorted.length}.`)
       : `Усього позицій: ${sorted.length}, з них без макета: ${noLayN}.`;
   $('#noLay').hidden = !noLayN && !S.noLay;
   $('#noLay').setAttribute('aria-pressed', String(S.noLay));
   $('#noLayN').textContent = noLayN;
   let h = '';
-  if (exact.length) h += `<div class="sep">Точний збіг коду</div>${exact.map(card).join('')}${sorted.length ? '<div class="sep">Схожі</div>' : ''}`;
+  // точний збіг — першим і з позначкою, а схожі коди (18306.7 до 18306) одразу поруч, без окремого розділу
+  if (exact.length) h += exact.map(it => card(it).replace('<div class="card item', '<div class="card item exact')).join('');
   h += sorted.slice(0, S.shown).map(card).join('');
   $('#res').innerHTML = h || '<div class="empty">Нічого не знайдено. Перевірте код або спробуйте частину назви.</div>';
   watchPdfThumbs($('#res'));
